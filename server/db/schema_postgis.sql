@@ -122,3 +122,92 @@ CREATE TABLE grievance_cases (
     created_at         TIMESTAMPTZ DEFAULT NOW(),
     resolved_at        TIMESTAMPTZ
 );
+
+-- =========================================================================
+-- v5/v6 Zero-IT Community Mode, Travel Groups, AI Support & Idempotency
+-- =========================================================================
+ALTER TABLE users
+    ADD COLUMN IF NOT EXISTS reg_no               TEXT UNIQUE,
+    ADD COLUMN IF NOT EXISTS hostel_tag           TEXT,
+    ADD COLUMN IF NOT EXISTS email_otp_verified   BOOLEAN NOT NULL DEFAULT FALSE,
+    ADD COLUMN IF NOT EXISTS is_minor             BOOLEAN NOT NULL DEFAULT FALSE,
+    ADD COLUMN IF NOT EXISTS parental_consent     BOOLEAN NOT NULL DEFAULT FALSE,
+    ADD COLUMN IF NOT EXISTS guardian_contact     TEXT,
+    ADD COLUMN IF NOT EXISTS trust_tier           TEXT NOT NULL DEFAULT 'UNVERIFIED',
+    ADD COLUMN IF NOT EXISTS vouched_by_json      JSONB NOT NULL DEFAULT '[]'::jsonb,
+    ADD COLUMN IF NOT EXISTS semester_valid_until DATE,
+    ADD COLUMN IF NOT EXISTS face_hash            TEXT,
+    ADD COLUMN IF NOT EXISTS face_expires_at      TIMESTAMPTZ;
+
+ALTER TABLE corridor_trips
+    ADD COLUMN IF NOT EXISTS luggage_tier         TEXT NOT NULL DEFAULT 'CABIN_BAG',
+    ADD COLUMN IF NOT EXISTS transport_ref        TEXT,
+    ADD COLUMN IF NOT EXISTS transport_date       DATE;
+
+CREATE TABLE face_check_logs (
+    check_id           UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    user_id            UUID REFERENCES users(user_id) ON DELETE CASCADE,
+    check_type         TEXT NOT NULL,
+    liveness_prompt    TEXT,
+    match_score        NUMERIC(4,3),
+    result             TEXT NOT NULL,
+    mode               TEXT NOT NULL DEFAULT 'liveness_sdk_production',
+    created_at         TIMESTAMPTZ DEFAULT NOW()
+);
+
+CREATE TABLE travel_groups (
+    group_id           UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    user_id            UUID REFERENCES users(user_id) ON DELETE CASCADE,
+    user_name          TEXT NOT NULL,
+    hostel_tag         TEXT,
+    ref_type           TEXT NOT NULL CHECK (ref_type IN ('TRAIN','FLIGHT')),
+    ref_code           TEXT NOT NULL,
+    travel_date        DATE NOT NULL,
+    hub_id             TEXT NOT NULL,
+    direction          TEXT NOT NULL,
+    luggage_tier       TEXT NOT NULL DEFAULT 'CABIN_BAG',
+    note               TEXT,
+    created_at         TIMESTAMPTZ DEFAULT NOW()
+);
+CREATE INDEX idx_travel_groups_ref ON travel_groups(ref_code, travel_date);
+
+CREATE TABLE idempotency_keys (
+    idem_key           TEXT PRIMARY KEY,
+    route              TEXT NOT NULL,
+    status_code        INT NOT NULL,
+    response_json      JSONB NOT NULL,
+    created_at         TIMESTAMPTZ DEFAULT NOW()
+);
+
+CREATE TABLE support_tickets (
+    ticket_id          UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    user_id            TEXT NOT NULL,
+    priority           TEXT NOT NULL CHECK (priority IN ('LOW','NORMAL','HIGH','CRITICAL')),
+    lang               TEXT NOT NULL DEFAULT 'en' CHECK (lang IN ('en','te','hi')),
+    summary            TEXT NOT NULL,
+    status             TEXT NOT NULL DEFAULT 'OPEN_HUMAN_REVIEW',
+    created_at         TIMESTAMPTZ DEFAULT NOW()
+);
+
+CREATE TABLE support_messages (
+    msg_id             UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    user_id            TEXT NOT NULL,
+    role               TEXT NOT NULL CHECK (role IN ('user','assistant')),
+    lang               TEXT NOT NULL DEFAULT 'en' CHECK (lang IN ('en','te','hi')),
+    intent             TEXT,
+    engine             TEXT,
+    content            TEXT NOT NULL,
+    ticket_id          UUID REFERENCES support_tickets(ticket_id) ON DELETE SET NULL,
+    created_at         TIMESTAMPTZ DEFAULT NOW()
+);
+CREATE INDEX idx_support_msgs_user ON support_messages(user_id, created_at);
+
+CREATE TABLE audit_logs (
+    log_id             UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    actor              TEXT NOT NULL,
+    action             TEXT NOT NULL,
+    target             TEXT,
+    detail_json        JSONB DEFAULT '{}'::jsonb,
+    created_at         TIMESTAMPTZ DEFAULT NOW()
+);
+

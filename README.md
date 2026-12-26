@@ -1,10 +1,14 @@
 # niviGate · VIT-AP University (Amaravati, AP)
 
+[![niviGate CI](https://github.com/Vishnu5063/nivigate/actions/workflows/ci.yml/badge.svg)](https://github.com/Vishnu5063/nivigate/actions/workflows/ci.yml)
+[![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/Vishnu5063/nivigate)
+[![License: MIT](https://img.shields.io/badge/License-MIT-0D9488.svg)](./LICENSE)
+
 A runnable full-stack **student-first, non-profit campus ride & carpool platform** built for **VIT-AP University, Amaravati** — styled in **Deep Teal (`#0D9488` / `#0F766E`) + Midnight Slate (`#0F172A`)** (zero yellow), with a companion **Expo (React Native) Android & iOS app** in [`mobile/`](./mobile/README.md).
 
 ## Quick Deploy (24/7 HTTPS)
 
-- **Render.com Blueprint (easiest):** Sign in at [render.com](https://render.com) → **New → Blueprint** → connect **`Vishnu5063/nivigate`**. Render auto-reads [`render.yaml`](./render.yaml) and builds [`Dockerfile`](./Dockerfile) with `/api/ready` health checks and auto-generated `JWT_SECRET`. *(Free plan sleeps when idle; upgrade to Starter for zero-sleep 24/7 uptime.)*
+- **Render.com Blueprint (easiest):** Click **Deploy to Render** above (or sign in at [render.com](https://render.com) → **New → Blueprint** → connect **`Vishnu5063/nivigate`**). Render auto-reads [`render.yaml`](./render.yaml) and builds [`Dockerfile`](./Dockerfile) with `/api/ready` health checks and auto-generated `JWT_SECRET`. *(Free plan sleeps when idle; upgrade to Starter for zero-sleep 24/7 uptime.)*
 - **Railway / Fly.io:** Connect `Vishnu5063/nivigate`; both auto-detect `Dockerfile` at the repo root.
 - **Self-Host VPS (full PostGIS + Redis + Nginx):** Copy `.env.example` → `.env`, set `JWT_SECRET`, and run `docker compose up -d --build`.
 - **Google Cloud Run:** Use [`cloudrun.yaml`](./cloudrun.yaml) (`1–20` autoscaling instances × `250` concurrency).

@@ -1,0 +1,67 @@
+name: niviGate CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  backend-tests:
+    name: Backend Tests & 1,000-Concurrency Load Test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+      - run: npm ci
+      - name: Syntax check JS files
+        run: |
+          for f in server/*.js server/services/*.js server/db/*.js server/config/*.js public/*.js; do
+            node --check "$f"
+          done
+      - name: Run integration & compliance tests
+        run: npm test
+      - name: Run 1,000-concurrent-request + atomic lock benchmark
+        run: npm run loadtest
+
+  mobile-typecheck:
+    name: Expo Mobile TypeScript Check
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: mobile
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+      - run: npm ci --no-audit --no-fund
+      - run: npm run typecheck
+
+  docker-build:
+    name: Production Docker Image Build & Smoke Test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build production image
+        run: docker build -t nivigate-api:ci .
+      - name: Smoke-test /api/ready on multi-worker container
+        run: |
+          docker run -d --name nivigate-smoke -p 3000:3000 -e WEB_CONCURRENCY=2 -e JWT_SECRET=ci-test-secret-0123456789abcdef nivigate-api:ci
+          for i in $(seq 1 15); do
+            if curl -sf http://127.0.0.1:3000/api/ready | grep -q '"ready":true'; then
+              echo "Container healthy!"
+              curl -sf http://127.0.0.1:3000/api/health
+              docker rm -f nivigate-smoke
+              exit 0
+            fi
+            sleep 1
+          done
+          docker logs nivigate-smoke
+          docker rm -f nivigate-smoke
+          exit 1

@@ -1,0 +1,21 @@
+# Prevent secrets, mobile app, git history, and local DBs from entering Docker image
+.git
+.github
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+node_modules
+mobile
+data
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+*.log
+.DS_Store
+README.md
+render.yaml
+cloudrun.yaml
+docker-compose.yml
+nginx.conf

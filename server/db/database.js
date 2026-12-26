@@ -9,10 +9,10 @@ if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
 
 const DB_PATH = process.env.DB_PATH || path.join(DATA_DIR, "mobility_ap_ts.sqlite");
 const db = new DatabaseSync(DB_PATH);
+db.exec("PRAGMA busy_timeout = 8000;");
 db.exec("PRAGMA foreign_keys = ON;");
 db.exec("PRAGMA journal_mode = WAL;");
 db.exec("PRAGMA synchronous = NORMAL;");
-db.exec("PRAGMA busy_timeout = 8000;");
 db.exec("PRAGMA temp_store = MEMORY;");
 db.exec("PRAGMA cache_size = -16000;");
 
