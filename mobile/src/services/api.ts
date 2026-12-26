@@ -1,7 +1,4 @@
-import { Platform } from "react-native";
-
-const DEFAULT_HOST =
-  Platform.OS === "android" ? "http://10.0.2.2:3000" : "http://localhost:3000";
+const DEFAULT_HOST = "https://nivigate-vitap.onrender.com";
 
 let activeApiUrl =
   (typeof process !== "undefined" && process.env?.EXPO_PUBLIC_API_URL) ||

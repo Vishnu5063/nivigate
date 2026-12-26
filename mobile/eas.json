@@ -13,7 +13,7 @@
         "buildType": "apk"
       },
       "env": {
-        "EXPO_PUBLIC_API_URL": "https://api.nivigate.example.in"
+        "EXPO_PUBLIC_API_URL": "https://nivigate-vitap.onrender.com"
       }
     },
     "production": {
@@ -25,7 +25,7 @@
         "simulator": false
       },
       "env": {
-        "EXPO_PUBLIC_API_URL": "https://api.nivigate.example.in"
+        "EXPO_PUBLIC_API_URL": "https://nivigate-vitap.onrender.com"
       }
     }
   },

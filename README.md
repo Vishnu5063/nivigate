@@ -1,5 +1,6 @@
 # niviGate · VIT-AP University (Amaravati, AP)
 
+[![Live App](https://img.shields.io/badge/Live%20App-nivigate--vitap.onrender.com-0D9488?style=flat&logo=render&logoColor=white)](https://nivigate-vitap.onrender.com)
 [![niviGate CI](https://github.com/Vishnu5063/nivigate/actions/workflows/ci.yml/badge.svg)](https://github.com/Vishnu5063/nivigate/actions/workflows/ci.yml)
 [![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/Vishnu5063/nivigate)
 [![License: MIT](https://img.shields.io/badge/License-MIT-0D9488.svg)](./LICENSE)
