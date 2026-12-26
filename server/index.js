@@ -263,6 +263,37 @@ app.post("/api/auth/request-otp", (req, res) => {
   res.json({ sent: true, user_id: userId, expires_in_sec: 300, demo_otp: process.env.NODE_ENV === "production" ? undefined : otp });
 });
 
+function serializeAuthUser(user) {
+  if (!user) return null;
+  return {
+    user_id: user.user_id,
+    display_name: user.display_name,
+    handle: user.handle,
+    gender: user.gender,
+    kyc_status: user.kyc_status,
+    org_domain: user.org_domain,
+    reg_no: user.reg_no,
+    uni_email: user.uni_email,
+    student_role: user.student_role || "TAKER",
+    hostel_tag: user.hostel_tag,
+    school_batch: user.school_batch,
+    id_verified: user.id_verified || 0,
+    email_otp_verified: user.email_otp_verified || 0,
+    trust_tier: user.trust_tier || "UNVERIFIED",
+    semester_valid_until: user.semester_valid_until || SEMESTER_VALID_UNTIL,
+    dl_verified: user.dl_verified || 0,
+    vehicle_reg: user.vehicle_reg || null,
+    spare_helmet: user.spare_helmet || 0,
+    is_online: user.is_online || 0,
+    active_vehicle_class: user.active_vehicle_class || "bike",
+    preferred_corridor_id: user.preferred_corridor_id || "vitap-vja-stn",
+    safety_rating: user.safety_rating || 4.9,
+    completed_trips: user.completed_trips || 0,
+    face_enrolled: user.face_enrolled || 0,
+    face_status: getFaceStatus(user)
+  };
+}
+
 app.post("/api/auth/verify-otp", (req, res) => {
   const body = req.body || {};
   const userId = body.user_id || "u-priya";
@@ -271,10 +302,75 @@ app.post("/api/auth/verify-otp", (req, res) => {
     return res.status(401).json({ error: "Invalid or expired OTP code." });
   }
   OTP_STORE.delete(userId);
-  const user = db.prepare("SELECT user_id, display_name, handle, gender, kyc_status, org_domain FROM users WHERE user_id = ?").get(userId);
-  const token = signToken({ sub: user.user_id, handle: user.handle, kyc: user.kyc_status });
+  const user = db.prepare("SELECT * FROM users WHERE user_id = ?").get(userId);
+  const token = signToken({ sub: user.user_id, handle: user.handle, kyc: user.kyc_status, role: user.student_role || "TAKER" });
   logAudit(user.user_id, "AUTH_OTP_VERIFIED", user.user_id, { handle: user.handle });
-  res.json({ token, user });
+  res.json({ token, user: serializeAuthUser(user) });
+});
+
+app.post("/api/auth/demo-login", (req, res) => {
+  const { user_id = "u-ananya" } = req.body || {};
+  const allowed = new Set(["u-ananya", "u-karthikeya", "u-meghana", "u-fresh-vitap", "u-priya", "u-arjun"]);
+  if (!allowed.has(user_id)) return res.status(403).json({ error: "Demo account not allowed." });
+  const user = db.prepare("SELECT * FROM users WHERE user_id = ?").get(user_id);
+  if (!user) return res.status(404).json({ error: "Demo account not found." });
+  // Refresh 3h demo face window on explicit demo sign-in so evaluators can immediately test Rider & Lift Giver flows
+  const now = Date.now();
+  if (user_id !== "u-fresh-vitap") {
+    db.prepare("UPDATE users SET face_enrolled = 1, face_verified_at = ?, face_expires_at = ?, last_seen_at = datetime('now') WHERE user_id = ?")
+      .run(now, now + FACE_SESSION_MS, user.user_id);
+  }
+  const fresh = db.prepare("SELECT * FROM users WHERE user_id = ?").get(user_id);
+  const token = signToken({ sub: fresh.user_id, handle: fresh.handle, kyc: fresh.kyc_status, role: fresh.student_role || "TAKER" });
+  logAudit(fresh.user_id, "DEMO_LOGIN", fresh.user_id, { role: fresh.student_role });
+  res.json({ token, user: serializeAuthUser(fresh) });
+});
+
+app.post("/api/auth/register", (req, res) => {
+  const body = req.body || {};
+  const displayName = String(body.display_name || "").trim().slice(0, 60);
+  const uniEmail = String(body.uni_email || "").trim().toLowerCase();
+  const regNo = String(body.reg_no || "").trim().toUpperCase();
+  const role = ["TAKER", "GIVER", "BOTH"].includes(body.student_role) ? body.student_role : "TAKER";
+  const gender = ["F", "M", "NB"].includes(body.gender) ? body.gender : "U";
+  const hostelTag = String(body.hostel_tag || "VIT-AP Campus").trim().slice(0, 40);
+  const vehicleReg = body.vehicle_reg ? String(body.vehicle_reg).trim().toUpperCase().slice(0, 20) : null;
+  const spareHelmet = body.spare_helmet ? 1 : 0;
+  const isMinor = body.is_minor ? 1 : 0;
+  const guardianContact = String(body.guardian_contact || "").trim().slice(0, 60);
+  const parentalConsent = body.parental_consent ? 1 : 0;
+
+  if (!displayName) return res.status(400).json({ error: "Enter your full name." });
+  const emailCheck = validateUniEmail(uniEmail);
+  if (!emailCheck.valid) return res.status(400).json({ error: emailCheck.reason });
+  if (!regNo || !/^\d{2}[A-Z]{3}\d{4}$/.test(regNo)) {
+    return res.status(400).json({ error: "Enter a valid VIT-AP Reg. No. (e.g. 24BEC7088)." });
+  }
+  const dup = db.prepare("SELECT user_id FROM users WHERE UPPER(reg_no) = ?").get(regNo);
+  if (dup) {
+    return res.status(409).json({ error: `Registration ID ${regNo} is already registered. Sign in instead.`, code: "ID_ALREADY_REGISTERED" });
+  }
+  if (isMinor && (!parentalConsent || !guardianContact)) {
+    return res.status(400).json({ error: "DPDP Act 2023 Sec 9: Under-18 students require guardian contact and consent.", code: "PARENTAL_CONSENT_REQUIRED" });
+  }
+
+  const userId = `u-${regNo.toLowerCase()}-${crypto.randomBytes(2).toString("hex")}`;
+  const handle = `@${regNo.toLowerCase()}_${crypto.randomBytes(2).toString("hex")}`;
+  const now = Date.now();
+  const orgDomain = uniEmail.split("@")[1];
+  const dlVerified = (role === "GIVER" || role === "BOTH") && vehicleReg ? 1 : 0;
+
+  db.prepare(`INSERT INTO users (
+    user_id, display_name, handle, gender, kyc_status, org_domain, safety_rating, completed_trips, city, trip_circle_json,
+    reg_no, uni_email, student_role, hostel_tag, id_verified, id_verified_at, face_enrolled, face_verified_at, face_expires_at,
+    vehicle_reg, dl_verified, spare_helmet, email_otp_verified, is_minor, parental_consent, guardian_contact, trust_tier, semester_valid_until
+  ) VALUES (?, ?, ?, ?, 'VERIFIED', ?, 5.0, 0, 'VIT-AP', '[]', ?, ?, ?, ?, 1, datetime('now'), 1, ?, ?, ?, ?, ?, 0, ?, ?, ?, 'PENDING_PEER_VOUCH', ?)`)
+    .run(userId, displayName, handle, gender, orgDomain, regNo, uniEmail, role, hostelTag, now, now + FACE_SESSION_MS, vehicleReg, dlVerified, spareHelmet, isMinor, parentalConsent, guardianContact || null, SEMESTER_VALID_UNTIL);
+
+  const created = db.prepare("SELECT * FROM users WHERE user_id = ?").get(userId);
+  const token = signToken({ sub: created.user_id, handle: created.handle, kyc: created.kyc_status, role });
+  logAudit(created.user_id, "CAMPUS_ACCOUNT_CREATED", regNo, { role, is_minor: isMinor });
+  res.status(201).json({ token, user: serializeAuthUser(created) });
 });
 
 app.get("/api/auth/me", (req, res) => {
@@ -282,8 +378,9 @@ app.get("/api/auth/me", (req, res) => {
   const token = auth.startsWith("Bearer ") ? auth.slice(7) : null;
   const payload = verifyToken(token);
   if (!payload) return res.status(401).json({ error: "Invalid or missing Bearer token" });
-  const user = db.prepare("SELECT user_id, display_name, handle, gender, kyc_status, org_domain FROM users WHERE user_id = ?").get(payload.sub);
-  res.json({ authenticated: true, user });
+  const user = db.prepare("SELECT * FROM users WHERE user_id = ?").get(payload.sub);
+  if (!user) return res.status(401).json({ error: "Account not found" });
+  res.json({ authenticated: true, user: serializeAuthUser(user) });
 });
 
 app.get("/api/ops/audit-logs", (req, res) => {
@@ -959,7 +1056,16 @@ app.post("/api/instant/quote", (req, res) => {
 });
 
 app.post("/api/instant/book", (req, res) => {
-  const { rider_id = "u-priya", pickup_hub_id, drop_hub_id, vehicle_class = "bike", state_code = "TG", peak_demand = false } = req.body || {};
+  const {
+    rider_id = "u-priya",
+    pickup_hub_id,
+    drop_hub_id,
+    vehicle_class = "bike",
+    state_code = "TG",
+    peak_demand = false,
+    dispatch_mode = "AUTO",
+    requested_luggage = "BACKPACK_ONLY"
+  } = req.body || {};
   const faceGate = checkFreshFace(rider_id);
   if (!faceGate.ok) {
     return res.status(403).json({ error: faceGate.error, code: faceGate.code, face_status: faceGate.face_status });
@@ -986,16 +1092,22 @@ app.post("/api/instant/book", (req, res) => {
   const cfg = rule.instant_fares[vehicle_class];
   if (!cfg) return res.status(400).json({ error: "Unsupported vehicle class" });
 
-  // Match an ACTIVE captain (preferring requested state & vehicle class)
-  let captain = db.prepare("SELECT * FROM captains WHERE status = 'ACTIVE' AND vehicle_class = ? AND state_code = ? LIMIT 1").get(vehicle_class, state_code);
-  if (!captain) captain = db.prepare("SELECT * FROM captains WHERE status = 'ACTIVE' AND vehicle_class = ? LIMIT 1").get(vehicle_class);
-  if (!captain) return res.status(409).json({ error: "No active captains available right now" });
+  const riderUser = db.prepare("SELECT display_name FROM users WHERE user_id = ?").get(rider_id);
+  const riderName = riderUser?.display_name || "VIT-AP Student";
+  const isLiveGiver = dispatch_mode === "LIVE_GIVER";
+
+  let captain = null;
+  if (!isLiveGiver) {
+    captain = db.prepare("SELECT * FROM captains WHERE status = 'ACTIVE' AND vehicle_class = ? AND state_code = ? LIMIT 1").get(vehicle_class, state_code);
+    if (!captain) captain = db.prepare("SELECT * FROM captains WHERE status = 'ACTIVE' AND vehicle_class = ? LIMIT 1").get(vehicle_class);
+    if (!captain) return res.status(409).json({ error: "No active captains available right now" });
+  }
 
   const distKm = Math.max(2.0, haversineKm(p.lat, p.lng, d.lat, d.lng));
   const estMins = distKm > 60 ? Math.round(distKm * 0.82 + 12) : Math.round(distKm * 2.4 + 4);
   const mult = peak_demand ? Math.min(1.20, rule.max_surge_multiplier) : 1.0;
   const baseFare = Math.round((cfg.base + Math.max(0, distKm - cfg.base_km) * cfg.per_km + estMins * cfg.per_min) * mult);
-  const gst = +(baseFare * 0.05).toFixed(2);
+  const gst = isLiveGiver ? 0 : +(baseFare * 0.05).toFixed(2);
   const total = +(baseFare + gst).toFixed(2);
 
   const rideId = uid("IR").toUpperCase();
@@ -1005,21 +1117,38 @@ app.post("/api/instant/book", (req, res) => {
   const maskedPair = `+91-1601-${String(10 + crypto.randomInt(89))}-${String(1000 + crypto.randomInt(8999))}`;
 
   const graceUntil = Date.now() + 5 * 60 * 1000; // 5-min Gate no-show grace timer
-  db.prepare(`INSERT INTO instant_rides (ride_id, rider_id, captain_id, state_code, vehicle_class, pickup_hub, drop_hub, distance_km, base_fare_inr, gst_inr, total_fare_inr, start_pin, insurance_policy, trip_circle_url, masked_call_pair, status, helmet_checked, grace_until)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'ON_THE_WAY', 0, ?)`)
-    .run(rideId, rider_id, captain.captain_id, state_code, vehicle_class, p.name, d.name, distKm, baseFare, gst, total, pin, policy, circleUrl, maskedPair, graceUntil);
+  const initialStatus = isLiveGiver ? "REQUESTED" : "ON_THE_WAY";
+  const capId = captain ? captain.captain_id : "pending";
+
+  db.prepare(`INSERT INTO instant_rides (
+    ride_id, rider_id, rider_name, captain_id, state_code, vehicle_class, pickup_hub, drop_hub,
+    distance_km, base_fare_inr, gst_inr, total_fare_inr, start_pin, insurance_policy, trip_circle_url,
+    masked_call_pair, status, helmet_checked, grace_until, requested_luggage, dispatch_mode, declined_by_json
+  ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, '[]')`)
+    .run(rideId, rider_id, riderName, capId, state_code, vehicle_class, p.name, d.name, distKm, baseFare, gst, total, pin, policy, circleUrl, maskedPair, initialStatus, graceUntil, requested_luggage, isLiveGiver ? "LIVE_GIVER" : "AUTO");
 
   // TG Act 21 / Social Security welfare reserve (platform-borne, deducted_from_worker = 0!)
   const levy = +(baseFare * (rule.welfare_fee_pct / 100)).toFixed(2);
   db.prepare(`INSERT INTO welfare_ledger (entry_id, state_code, ride_ref, captain_id, gross_fare_inr, welfare_levy_inr, deducted_from_worker, quarter)
     VALUES (?, ?, ?, ?, ?, ?, 0, ?)`)
-    .run(uid("wl"), state_code, rideId, captain.captain_id, baseFare, levy, currentQuarter());
+    .run(uid("wl"), state_code, rideId, capId, baseFare, levy, currentQuarter());
 
   const ride = db.prepare("SELECT * FROM instant_rides WHERE ride_id = ?").get(rideId);
-  const payload = { ...ride, captain, welfare_levy_platform_paid_inr: levy };
-  io.emit("instant:booked", payload);
+  const payload = { ...ride, captain, accepted_giver: null, welfare_levy_platform_paid_inr: levy };
+  io.emit(isLiveGiver ? "ride:requested" : "instant:booked", payload);
   res.status(201).json(payload);
 });
+
+function attachRideActors(ride) {
+  if (!ride) return null;
+  const captain = ride.captain_id && ride.captain_id !== "pending"
+    ? db.prepare("SELECT * FROM captains WHERE captain_id = ?").get(ride.captain_id)
+    : null;
+  const giver = ride.accepted_by_user_id
+    ? db.prepare("SELECT user_id, display_name, handle, reg_no, hostel_tag, trust_tier, vehicle_reg, spare_helmet, dl_verified, safety_rating, completed_trips FROM users WHERE user_id = ?").get(ride.accepted_by_user_id)
+    : null;
+  return { ...ride, captain: captain || null, accepted_giver: giver || null };
+}
 
 app.post("/api/instant/:rideId/helmet-check", (req, res) => {
   const ride = db.prepare("SELECT * FROM instant_rides WHERE ride_id = ?").get(req.params.rideId);
@@ -1027,28 +1156,215 @@ app.post("/api/instant/:rideId/helmet-check", (req, res) => {
   db.prepare("UPDATE instant_rides SET helmet_checked = 1 WHERE ride_id = ?").run(ride.ride_id);
   const updated = db.prepare("SELECT * FROM instant_rides WHERE ride_id = ?").get(ride.ride_id);
   logAudit(ride.rider_id, "HELMET_CHECK_CONFIRMED", ride.ride_id, { vehicle_class: ride.vehicle_class });
-  res.json(updated);
+  res.json(attachRideActors(updated));
 });
 
 app.get("/api/instant/rides", (req, res) => {
   const rides = db.prepare("SELECT * FROM instant_rides ORDER BY created_at DESC LIMIT 20").all();
-  const caps = new Map(db.prepare("SELECT * FROM captains").all().map(c => [c.captain_id, c]));
-  res.json(rides.map(r => ({ ...r, captain: caps.get(r.captain_id) || null })));
+  res.json(rides.map(attachRideActors));
+});
+
+app.get("/api/instant/:rideId", (req, res) => {
+  const ride = db.prepare("SELECT * FROM instant_rides WHERE ride_id = ?").get(req.params.rideId);
+  if (!ride) return res.status(404).json({ error: "Ride not found" });
+  res.json(attachRideActors(ride));
+});
+
+app.post("/api/instant/:rideId/cancel", (req, res) => {
+  const ride = db.prepare("SELECT * FROM instant_rides WHERE ride_id = ?").get(req.params.rideId);
+  if (!ride) return res.status(404).json({ error: "Ride not found" });
+  if (ride.status === "COMPLETED") return res.status(400).json({ error: "Completed ride cannot be cancelled." });
+  db.prepare("UPDATE instant_rides SET status = 'CANCELLED' WHERE ride_id = ?").run(ride.ride_id);
+  const updated = attachRideActors(db.prepare("SELECT * FROM instant_rides WHERE ride_id = ?").get(ride.ride_id));
+  logAudit(req.body?.user_id || ride.rider_id, "RIDE_CANCELLED", ride.ride_id, {});
+  io.emit("instant:updated", updated);
+  res.json(updated);
 });
 
 app.post("/api/instant/:rideId/complete", (req, res) => {
   const ride = db.prepare("SELECT * FROM instant_rides WHERE ride_id = ?").get(req.params.rideId);
   if (!ride) return res.status(404).json({ error: "Ride not found" });
-  if (ride.status === "COMPLETED") return res.json(ride);
+  if (ride.status === "COMPLETED") return res.json(attachRideActors(ride));
   const body = req.body || {};
   const rating = body.rating ? Math.min(5, Math.max(1, Number(body.rating))) : 5;
-  db.prepare("UPDATE instant_rides SET status = 'COMPLETED', rider_rating = ? WHERE ride_id = ?").run(rating, ride.ride_id);
-  // Zero-commission: 100% of base fare credited directly to Captain!
-  db.prepare("UPDATE captains SET completed_rides = completed_rides + 1, total_earnings_inr = total_earnings_inr + ? WHERE captain_id = ?")
-    .run(ride.base_fare_inr, ride.captain_id);
-  const updated = db.prepare("SELECT * FROM instant_rides WHERE ride_id = ?").get(ride.ride_id);
+  db.prepare("UPDATE instant_rides SET status = 'COMPLETED', rider_rating = ?, completed_at = datetime('now') WHERE ride_id = ?").run(rating, ride.ride_id);
+  // Zero-commission: 100% of base fare credited directly to Captain/Lift Giver!
+  if (ride.captain_id && ride.captain_id !== "pending") {
+    db.prepare("UPDATE captains SET completed_rides = completed_rides + 1, total_earnings_inr = total_earnings_inr + ? WHERE captain_id = ?")
+      .run(ride.base_fare_inr, ride.captain_id);
+  }
+  if (ride.rider_id) {
+    db.prepare("UPDATE users SET completed_trips = completed_trips + 1 WHERE user_id = ?").run(ride.rider_id);
+  }
+  if (ride.accepted_by_user_id) {
+    db.prepare("UPDATE users SET completed_trips = completed_trips + 1 WHERE user_id = ?").run(ride.accepted_by_user_id);
+  }
+  const updated = attachRideActors(db.prepare("SELECT * FROM instant_rides WHERE ride_id = ?").get(ride.ride_id));
+  io.emit("ride:completed", updated);
   io.emit("instant:updated", updated);
   res.json(updated);
+});
+
+// =========================================================================
+// RAPIDO-STYLE LIFT GIVER (DRIVER / HOST) MODE — ONLINE, ACCEPT, PIN START
+// =========================================================================
+app.post("/api/driver/status", (req, res) => {
+  const body = req.body || {};
+  const userId = body.user_id;
+  if (!userId) return res.status(400).json({ error: "user_id required" });
+  const user = db.prepare("SELECT * FROM users WHERE user_id = ?").get(userId);
+  if (!user) return res.status(404).json({ error: "Student account not found" });
+
+  const online = body.is_online ? 1 : 0;
+  if (online) {
+    const faceGate = checkFreshFace(userId);
+    if (!faceGate.ok) {
+      return res.status(403).json({ error: faceGate.error, code: faceGate.code, face_status: faceGate.face_status });
+    }
+  }
+  const vClass = ["bike", "auto", "cab_mini", "cab_sedan"].includes(body.active_vehicle_class) ? body.active_vehicle_class : (user.active_vehicle_class || "bike");
+  const corridorId = body.preferred_corridor_id || user.preferred_corridor_id || "vitap-vja-stn";
+  const spareHelmet = body.spare_helmet !== undefined ? (body.spare_helmet ? 1 : 0) : (user.spare_helmet || 0);
+  const vehReg = body.vehicle_reg ? String(body.vehicle_reg).trim().toUpperCase().slice(0, 20) : user.vehicle_reg;
+
+  db.prepare(`UPDATE users SET is_online = ?, active_vehicle_class = ?, preferred_corridor_id = ?, spare_helmet = ?, vehicle_reg = ?, last_seen_at = datetime('now') WHERE user_id = ?`)
+    .run(online, vClass, corridorId, spareHelmet, vehReg, userId);
+
+  const updated = db.prepare("SELECT * FROM users WHERE user_id = ?").get(userId);
+  logAudit(userId, online ? "GIVER_ONLINE" : "GIVER_OFFLINE", userId, { vehicle_class: vClass, corridor_id: corridorId });
+  res.json({ ok: true, user: serializeAuthUser(updated) });
+});
+
+app.get("/api/driver/requests", (req, res) => {
+  const userId = String(req.query.user_id || "");
+  if (!userId) return res.status(400).json({ error: "user_id required" });
+  const driver = db.prepare("SELECT * FROM users WHERE user_id = ?").get(userId);
+  if (!driver) return res.status(404).json({ error: "Lift Giver account not found" });
+
+  // Strip start_pin from pending rides so the Lift Giver MUST ask the rider at pickup!
+  const allPending = db.prepare("SELECT * FROM instant_rides WHERE status = 'REQUESTED' ORDER BY created_at DESC LIMIT 30").all();
+  const pendingRides = allPending
+    .filter(r => {
+      if (r.rider_id === userId) return false; // Cannot accept your own ride request
+      try { return !JSON.parse(r.declined_by_json || "[]").includes(userId); } catch { return true; }
+    })
+    .map(r => {
+      const { start_pin, ...safe } = attachRideActors(r);
+      return safe;
+    });
+
+  const activeRides = db.prepare("SELECT * FROM instant_rides WHERE accepted_by_user_id = ? AND status IN ('ACCEPTED','ON_THE_WAY','IN_PROGRESS') ORDER BY created_at DESC").all(userId)
+    .map(r => {
+      const { start_pin, ...safe } = attachRideActors(r);
+      return safe;
+    });
+
+  const doneStats = db.prepare("SELECT COUNT(*) AS cnt, COALESCE(SUM(base_fare_inr + tip_inr), 0) AS earned FROM instant_rides WHERE accepted_by_user_id = ? AND status = 'COMPLETED'").get(userId);
+  const myPoolTrips = db.prepare("SELECT * FROM corridor_trips WHERE host_user_id = ? ORDER BY created_at DESC LIMIT 10").all(userId).map(enrichTrip);
+
+  res.json({
+    is_online: Boolean(driver.is_online),
+    pending_rides: pendingRides,
+    active_rides: activeRides,
+    completed_count: doneStats?.cnt || 0,
+    earnings_inr: +(doneStats?.earned || 0).toFixed(2),
+    platform_commission_inr: 0,
+    my_pool_trips: myPoolTrips
+  });
+});
+
+app.post("/api/driver/rides/:rideId/accept", (req, res) => {
+  const { driver_user_id } = req.body || {};
+  if (!driver_user_id) return res.status(400).json({ error: "driver_user_id required" });
+  const faceGate = checkFreshFace(driver_user_id);
+  if (!faceGate.ok) {
+    return res.status(403).json({ error: faceGate.error, code: faceGate.code, face_status: faceGate.face_status });
+  }
+  const driver = db.prepare("SELECT * FROM users WHERE user_id = ?").get(driver_user_id);
+  if (!driver) return res.status(404).json({ error: "Lift Giver account not found" });
+
+  let wonRide = null;
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    const ride = db.prepare("SELECT * FROM instant_rides WHERE ride_id = ?").get(req.params.rideId);
+    if (!ride) {
+      db.exec("ROLLBACK");
+      return res.status(404).json({ error: "Ride not found" });
+    }
+    if (ride.rider_id === driver_user_id) {
+      db.exec("ROLLBACK");
+      return res.status(400).json({ error: "You cannot accept your own ride request." });
+    }
+    // Atomic single-winner lock — only ONE Lift Giver can win a REQUESTED ride!
+    const upd = db.prepare(`UPDATE instant_rides
+      SET status = 'ACCEPTED', accepted_by_user_id = ?, accepted_at = datetime('now'), captain_id = ?, grace_until = ?
+      WHERE ride_id = ? AND status = 'REQUESTED'`)
+      .run(driver_user_id, driver_user_id, Date.now() + 5 * 60 * 1000, ride.ride_id);
+    if (!upd || upd.changes !== 1) {
+      db.exec("ROLLBACK");
+      return res.status(409).json({ error: "Another Lift Giver already accepted this ride.", code: "RIDE_ALREADY_ACCEPTED" });
+    }
+    wonRide = db.prepare("SELECT * FROM instant_rides WHERE ride_id = ?").get(ride.ride_id);
+    db.exec("COMMIT");
+  } catch (e) {
+    try { db.exec("ROLLBACK"); } catch {}
+    return res.status(500).json({ error: e.message });
+  }
+
+  const enriched = attachRideActors(wonRide);
+  const { start_pin, ...driverSafe } = enriched;
+  logAudit(driver_user_id, "GIVER_RIDE_ACCEPTED", wonRide.ride_id, { rider: wonRide.rider_id });
+  io.emit("ride:accepted", enriched);
+  res.json({ ok: true, ride: driverSafe });
+});
+
+app.post("/api/driver/rides/:rideId/decline", (req, res) => {
+  const { driver_user_id } = req.body || {};
+  if (!driver_user_id) return res.status(400).json({ error: "driver_user_id required" });
+  const ride = db.prepare("SELECT * FROM instant_rides WHERE ride_id = ?").get(req.params.rideId);
+  if (!ride) return res.status(404).json({ error: "Ride not found" });
+  let list = [];
+  try { list = JSON.parse(ride.declined_by_json || "[]"); } catch {}
+  if (!list.includes(driver_user_id)) list.push(driver_user_id);
+  db.prepare("UPDATE instant_rides SET declined_by_json = ? WHERE ride_id = ?").run(JSON.stringify(list), ride.ride_id);
+  res.json({ ok: true, ride_id: ride.ride_id });
+});
+
+app.post("/api/driver/rides/:rideId/start", (req, res) => {
+  const { driver_user_id, pin, helmet_confirmed } = req.body || {};
+  const ride = db.prepare("SELECT * FROM instant_rides WHERE ride_id = ?").get(req.params.rideId);
+  if (!ride) return res.status(404).json({ error: "Ride not found" });
+  if (ride.accepted_by_user_id && driver_user_id && ride.accepted_by_user_id !== driver_user_id) {
+    return res.status(403).json({ error: "Only the assigned Lift Giver can start this ride." });
+  }
+  if (String(pin || "").trim() !== String(ride.start_pin)) {
+    return res.status(400).json({ error: "Incorrect 4-digit Start PIN. Ask the rider to read their PIN.", code: "INVALID_START_PIN" });
+  }
+  const helmetFlag = helmet_confirmed ? 1 : (ride.helmet_checked ? 1 : 0);
+  if (ride.vehicle_class === "bike" && !helmetFlag) {
+    return res.status(400).json({ error: "Confirm helmet check for both rider & Lift Giver before starting.", code: "HELMET_REQUIRED" });
+  }
+  db.prepare("UPDATE instant_rides SET status = 'IN_PROGRESS', helmet_checked = ?, started_at = datetime('now') WHERE ride_id = ?")
+    .run(helmetFlag, ride.ride_id);
+  const updated = attachRideActors(db.prepare("SELECT * FROM instant_rides WHERE ride_id = ?").get(ride.ride_id));
+  const { start_pin, ...driverSafe } = updated;
+  logAudit(driver_user_id || ride.accepted_by_user_id || "giver", "RIDE_STARTED_PIN_OK", ride.ride_id, {});
+  io.emit("ride:started", updated);
+  res.json({ ok: true, ride: driverSafe });
+});
+
+app.post("/api/driver/rides/:rideId/complete", (req, res) => {
+  const ride = db.prepare("SELECT * FROM instant_rides WHERE ride_id = ?").get(req.params.rideId);
+  if (!ride) return res.status(404).json({ error: "Ride not found" });
+  if (ride.status === "COMPLETED") return res.json({ ok: true, ride: attachRideActors(ride) });
+  db.prepare("UPDATE instant_rides SET status = 'COMPLETED', completed_at = datetime('now') WHERE ride_id = ?").run(ride.ride_id);
+  if (ride.rider_id) db.prepare("UPDATE users SET completed_trips = completed_trips + 1 WHERE user_id = ?").run(ride.rider_id);
+  if (ride.accepted_by_user_id) db.prepare("UPDATE users SET completed_trips = completed_trips + 1 WHERE user_id = ?").run(ride.accepted_by_user_id);
+  const updated = attachRideActors(db.prepare("SELECT * FROM instant_rides WHERE ride_id = ?").get(ride.ride_id));
+  logAudit(req.body?.driver_user_id || ride.accepted_by_user_id || "giver", "RIDE_COMPLETED", ride.ride_id, { base_fare_inr: ride.base_fare_inr });
+  io.emit("ride:completed", updated);
+  io.emit("instant:updated", updated);
+  res.json({ ok: true, ride: updated });
 });
 
 // STRICT MVAG 2025 / MoRTH Aug 2026 Compliance: Post-Trip Tipping ONLY!

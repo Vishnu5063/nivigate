@@ -4,12 +4,18 @@ let activeApiUrl =
   (typeof process !== "undefined" && process.env?.EXPO_PUBLIC_API_URL) ||
   DEFAULT_HOST;
 
+let activeAuthToken: string | null = null;
+
 export function getApiUrl() {
   return activeApiUrl.replace(/\/$/, "");
 }
 
 export function setApiUrl(url: string) {
   activeApiUrl = url.trim().replace(/\/$/, "") || DEFAULT_HOST;
+}
+
+export function setAuthToken(token: string | null) {
+  activeAuthToken = token;
 }
 
 /** Pure JS RFC4122-style idempotency key (zero native dependency) */
@@ -28,12 +34,13 @@ export interface RequestOptions {
 
 /**
  * Resilient HTTP client with:
+ * - Automatic Bearer JWT header when signed in
  * - Automatic Idempotency-Key on POST mutations (prevents double-booking on flaky 4G)
- * - Bounded timeout + exponential backoff retry on transient 502/503/network glitches
+ * - Bounded timeout + exponential backoff retry on transient 502/503/504 glitches
  */
 export async function apiFetch<T = any>(path: string, opts: RequestOptions = {}): Promise<T> {
   const method = opts.method || "GET";
-  const timeoutMs = opts.timeoutMs ?? 8000;
+  const timeoutMs = opts.timeoutMs ?? 12000;
   const maxRetries = opts.retries ?? (method === "GET" ? 2 : 1);
   const idemKey = method === "POST" ? opts.idempotencyKey || makeIdempotencyKey("req") : undefined;
 
@@ -45,6 +52,7 @@ export async function apiFetch<T = any>(path: string, opts: RequestOptions = {})
     try {
       const headers: Record<string, string> = { Accept: "application/json" };
       if (opts.body !== undefined) headers["Content-Type"] = "application/json";
+      if (activeAuthToken) headers["Authorization"] = `Bearer ${activeAuthToken}`;
       if (idemKey) headers["Idempotency-Key"] = idemKey;
 
       const res = await fetch(`${getApiUrl()}${path}`, {
@@ -57,7 +65,7 @@ export async function apiFetch<T = any>(path: string, opts: RequestOptions = {})
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         if (res.status >= 502 && res.status <= 504 && attempt < maxRetries) {
-          await new Promise((r) => setTimeout(r, 300 * Math.pow(2, attempt)));
+          await new Promise((r) => setTimeout(r, 350 * Math.pow(2, attempt)));
           continue;
         }
         const err = new Error(data?.error || `HTTP ${res.status}`) as Error & {
@@ -71,9 +79,9 @@ export async function apiFetch<T = any>(path: string, opts: RequestOptions = {})
       return data as T;
     } catch (e: any) {
       lastErr = e;
-      if (e?.status && e.status < 500) throw e; // Never retry 4xx business errors
+      if (e?.status && e.status < 500) throw e;
       if (attempt < maxRetries) {
-        await new Promise((r) => setTimeout(r, 300 * Math.pow(2, attempt)));
+        await new Promise((r) => setTimeout(r, 350 * Math.pow(2, attempt)));
         continue;
       }
     } finally {

@@ -51,18 +51,19 @@ jobs:
         env:
           EXPO_PUBLIC_API_URL: https://nivigate-vitap.onrender.com
           GRADLE_OPTS: -Dorg.gradle.jvmargs=-Xmx3072m
+          TAG: ${{ github.event.inputs.tag || github.ref_name }}
         run: |
           chmod +x ./gradlew
           ./gradlew assembleRelease -PreactNativeArchitectures=arm64-v8a --no-daemon -x lintVitalAnalyzeRelease
-          cp app/build/outputs/apk/release/app-release.apk ../niviGate-v1.0.0-arm64.apk
-          ls -lh ../niviGate-v1.0.0-arm64.apk
-          sha256sum ../niviGate-v1.0.0-arm64.apk
+          cp app/build/outputs/apk/release/app-release.apk "../niviGate-${TAG}-arm64.apk"
+          ls -lh "../niviGate-${TAG}-arm64.apk"
+          sha256sum "../niviGate-${TAG}-arm64.apk"
 
       - name: Upload APK as workflow artifact
         uses: actions/upload-artifact@v4
         with:
           name: niviGate-android-apk
-          path: mobile/niviGate-v1.0.0-arm64.apk
+          path: mobile/niviGate-*-arm64.apk
           retention-days: 90
 
       - name: Attach APK to GitHub Release
@@ -70,10 +71,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.event.inputs.tag || github.ref_name }}
         run: |
+          APK="niviGate-${TAG}-arm64.apk"
           if gh release view "$TAG" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release upload "$TAG" niviGate-v1.0.0-arm64.apk -R "$GITHUB_REPOSITORY" --clobber
+            gh release upload "$TAG" "$APK" -R "$GITHUB_REPOSITORY" --clobber
           else
-            gh release create "$TAG" niviGate-v1.0.0-arm64.apk -R "$GITHUB_REPOSITORY" \
+            gh release create "$TAG" "$APK" -R "$GITHUB_REPOSITORY" \
               --title "niviGate $TAG — Android APK (VIT-AP)" \
-              --notes "Standalone release testing APK (**arm64-v8a**, Hermes JS + R8) connected to https://nivigate-vitap.onrender.com. Signed with the debug keystore for student sideload testing (use your own release keystore / EAS production signing before Google Play upload)."
+              --notes "Standalone Rapido-style release testing APK (**arm64-v8a**, Hermes JS + R8) connected to https://nivigate-vitap.onrender.com. Includes Rider & Lift Giver login, GO LIVE toggle, atomic Accept/Decline, 4-digit PIN handoff, zero-number chat, EN/TE/HI AI support bot & offline maps. Signed with debug keystore for sideload testing."
           fi

@@ -31,6 +31,8 @@ export interface FaceStatus {
   valid: boolean;
 }
 
+export type RoleMode = "RIDER" | "GIVER";
+
 export interface UserProfile {
   user_id: string;
   display_name: string;
@@ -38,12 +40,73 @@ export interface UserProfile {
   gender: string;
   kyc_status: string;
   reg_no?: string;
+  uni_email?: string;
+  student_role?: "TAKER" | "GIVER" | "BOTH";
   hostel_tag?: string;
   trust_tier?: string;
   semester_valid_until?: string;
   email_otp_verified?: number;
+  dl_verified?: number;
+  vehicle_reg?: string | null;
+  spare_helmet?: number;
+  is_online?: number;
+  active_vehicle_class?: string;
+  preferred_corridor_id?: string;
+  safety_rating?: number;
+  completed_trips?: number;
   face_enrolled?: number;
   face_status?: FaceStatus;
+}
+
+export interface GiverActor {
+  user_id: string;
+  display_name: string;
+  handle: string;
+  reg_no?: string;
+  hostel_tag?: string;
+  trust_tier?: string;
+  vehicle_reg?: string | null;
+  spare_helmet?: number;
+  dl_verified?: number;
+  safety_rating?: number;
+  completed_trips?: number;
+}
+
+export interface InstantRide {
+  ride_id: string;
+  rider_id: string;
+  rider_name?: string;
+  captain_id: string;
+  state_code: string;
+  vehicle_class: string;
+  pickup_hub: string;
+  drop_hub: string;
+  distance_km: number;
+  base_fare_inr: number;
+  gst_inr: number;
+  total_fare_inr: number;
+  tip_inr?: number;
+  start_pin?: string;
+  masked_call_pair?: string;
+  insurance_policy?: string;
+  status: "REQUESTED" | "ACCEPTED" | "ON_THE_WAY" | "IN_PROGRESS" | "COMPLETED" | "CANCELLED";
+  helmet_checked?: number;
+  grace_until?: number;
+  requested_luggage?: string;
+  sos_flagged?: number;
+  rider_rating?: number;
+  accepted_giver?: GiverActor | null;
+  captain?: { name: string; vehicle_no: string; rating?: number } | null;
+}
+
+export interface DriverDashboard {
+  is_online: boolean;
+  pending_rides: InstantRide[];
+  active_rides: InstantRide[];
+  completed_count: number;
+  earnings_inr: number;
+  platform_commission_inr: number;
+  my_pool_trips: PoolTrip[];
 }
 
 export interface PoolTrip {

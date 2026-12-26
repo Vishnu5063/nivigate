@@ -11,14 +11,17 @@ interface Props {
   offline: boolean;
   offlinePack: OfflinePack | null;
   onPackChanged: (p: OfflinePack | null) => void;
+  onUserUpdated: (u: UserProfile) => void;
+  onLogout: () => void;
   onRefresh: () => void;
 }
 
-export function ProfileScreen({ user, offline, offlinePack, onPackChanged, onRefresh }: Props) {
+export function ProfileScreen({ user, offline, offlinePack, onPackChanged, onUserUpdated, onLogout, onRefresh }: Props) {
   const [camPerm, requestCamPerm] = useCameraPermissions();
   const [impact, setImpact] = useState<WelfareImpact | null>(null);
   const [serverUrl, setServerUrl] = useState(getApiUrl());
   const [dlBusy, setDlBusy] = useState(false);
+  const [faceBusy, setFaceBusy] = useState(false);
 
   useEffect(() => {
     if (offline) return;
@@ -48,7 +51,8 @@ export function ProfileScreen({ user, offline, offlinePack, onPackChanged, onRef
     Alert.alert("Cleared", "Offline corridor pack removed.");
   }
 
-  async function handleFaceRecheckDemo() {
+  async function handleFaceRecheck() {
+    if (!user) return;
     if (!camPerm?.granted) {
       const res = await requestCamPerm();
       if (!res.granted) {
@@ -56,10 +60,26 @@ export function ProfileScreen({ user, offline, offlinePack, onPackChanged, onRef
         return;
       }
     }
-    Alert.alert(
-      "Camera Ready (3h Face Check)",
-      "Zero-raw-photo vault: only a salted SHA-256 hash is stored per DPDP Act 2023. Replace demo vector with a 3D liveness SDK before public campus launch."
-    );
+    setFaceBusy(true);
+    try {
+      // Deterministic demo descriptor vector for sandbox check; replace with 3D passive liveness SDK before public launch
+      const demoVec = Array.from({ length: 64 }, (_, i) => +(0.45 + 0.35 * Math.sin(i * 0.4 + 0.2)).toFixed(3));
+      const out = await apiFetch<{ user: UserProfile; match_pct?: number }>("/api/campus/recheck-face", {
+        method: "POST",
+        body: {
+          user_id: user.user_id,
+          live_face_vector: demoVec,
+          liveness_prompt: "Blink twice while looking at the camera",
+          liveness_confirmed: true,
+        },
+      });
+      if (out.user) onUserUpdated(out.user);
+      Alert.alert("Face Verified ✓", `3-hour session unlocked (hash-only vault per DPDP Act 2023).`);
+    } catch (e: any) {
+      Alert.alert("Verification Note", e?.message || "Enrol your ID face vector first from the web portal.");
+    } finally {
+      setFaceBusy(false);
+    }
   }
 
   function applyServerUrl() {
@@ -75,17 +95,25 @@ export function ProfileScreen({ user, offline, offlinePack, onPackChanged, onRef
       <View style={styles.card}>
         <Text style={styles.title}>{user?.display_name || "VIT-AP Student"}</Text>
         <Text style={styles.muted}>
-          {user?.reg_no || "Pending ID"} · {user?.hostel_tag || "Campus"} · Trust: {user?.trust_tier || "UNVERIFIED"}
+          {user?.reg_no || "Campus Member"} · {user?.hostel_tag || "VIT-AP"} · Role: {user?.student_role || "BOTH"}
         </Text>
-        <Text style={styles.muted}>Semester Valid Until: {user?.semester_valid_until || "2027-05-31"}</Text>
+        <Text style={styles.muted}>
+          Trust: {user?.trust_tier?.replace(/_/g, " ") || "VERIFIED"} · Valid Until: {user?.semester_valid_until || "2027-05-31"}
+        </Text>
+        {user?.vehicle_reg ? (
+          <Text style={styles.muted}>Vehicle: {user.vehicle_reg} {user.spare_helmet ? "· Spare Helmet ✓" : ""}</Text>
+        ) : null}
         <View style={styles.badgeRow}>
           <Text style={user?.face_status?.valid ? styles.pillOk : styles.pillBad}>
             {user?.face_status?.valid ? `Face ✓ · ${Math.floor(faceMin / 60)}h ${faceMin % 60}m left` : "Face Check Expired"}
           </Text>
           <Text style={styles.pillTeal}>₹0 Profit Margin</Text>
         </View>
-        <Pressable style={styles.primaryBtn} onPress={handleFaceRecheckDemo}>
-          <Text style={{ color: "#FFF", fontWeight: "700" }}>Run 3-Hour Live Face Check</Text>
+        <Pressable style={styles.primaryBtn} onPress={handleFaceRecheck} disabled={faceBusy}>
+          <Text style={{ color: "#FFF", fontWeight: "700" }}>{faceBusy ? "Verifying…" : "Run 3-Hour Live Face Check"}</Text>
+        </Pressable>
+        <Pressable style={styles.logoutBtn} onPress={onLogout}>
+          <Text style={{ color: Colors.danger, fontWeight: "800" }}>Switch Account / Log Out</Text>
         </Pressable>
       </View>
 
@@ -128,7 +156,7 @@ export function ProfileScreen({ user, offline, offlinePack, onPackChanged, onRef
 
       <View style={styles.card}>
         <Text style={styles.title}>Cloud / Backend Endpoint</Text>
-        <Text style={styles.muted}>Point the mobile app to your deployed Cloud Run / Docker URL or local LAN IP.</Text>
+        <Text style={styles.muted}>Live Render URL is set by default. Change only for self-hosted testing.</Text>
         <TextInput value={serverUrl} onChangeText={setServerUrl} autoCapitalize="none" style={styles.input} />
         <Pressable style={styles.secondaryBtn} onPress={applyServerUrl}>
           <Text style={{ color: Colors.slate, fontWeight: "700", textAlign: "center" }}>Save &amp; Reconnect</Text>
@@ -154,6 +182,7 @@ const styles = StyleSheet.create({
   pillBad: { fontSize: 11, fontWeight: "700", color: Colors.danger, backgroundColor: Colors.dangerBg, paddingHorizontal: 9, paddingVertical: 3, borderRadius: Radii.pill },
   pillTeal: { fontSize: 11, fontWeight: "700", color: Colors.brandDeep, backgroundColor: Colors.brandTint, paddingHorizontal: 9, paddingVertical: 3, borderRadius: Radii.pill },
   primaryBtn: { backgroundColor: Colors.brandDark, borderRadius: Radii.md, paddingVertical: 11, alignItems: "center" },
+  logoutBtn: { backgroundColor: Colors.dangerBg, borderWidth: 1, borderColor: "#FECACA", borderRadius: Radii.md, paddingVertical: 10, alignItems: "center" },
   secondaryBtn: { backgroundColor: Colors.surfaceAlt, borderWidth: 1, borderColor: Colors.border, borderRadius: Radii.md, paddingHorizontal: 14, paddingVertical: 11, justifyContent: "center" },
   kpiRow: { flexDirection: "row", gap: 8 },
   kpiBox: { flex: 1, backgroundColor: Colors.brandTint, borderRadius: Radii.md, padding: 9, alignItems: "center" },

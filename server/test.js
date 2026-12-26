@@ -514,6 +514,116 @@ async function run() {
     assert.ok(metrics.total_requests > 10 && metrics.idempotent_replays >= 1);
     console.log("PASS: EN/TE/HI AI support bot, SOS escalation, WAL readiness, offline sync & Idempotency-Key");
 
+    // 24. Rapido-style Lift Giver Auth, Online Toggle, Atomic Accept Race & PIN-Verified Start
+    const dRider = await (await fetch(`${base}/api/auth/demo-login`, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ user_id: "u-meghana" })
+    })).json();
+    const dGiver1 = await (await fetch(`${base}/api/auth/demo-login`, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ user_id: "u-karthikeya" })
+    })).json();
+    const dGiver2 = await (await fetch(`${base}/api/auth/demo-login`, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ user_id: "u-ananya" })
+    })).json();
+    assert.ok(dRider.token && dGiver1.token && dGiver2.token);
+
+    const giverMeRes = await (await fetch(`${base}/api/auth/me`, {
+      headers: { Authorization: `Bearer ${dGiver1.token}` }
+    })).json();
+    assert.equal(giverMeRes.authenticated, true);
+    assert.equal(giverMeRes.user.user_id, "u-karthikeya");
+
+    const regDup = await fetch(`${base}/api/auth/register`, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ display_name: "Dup", uni_email: "dup.22bce7123@vitapstudent.ac.in", reg_no: "22BCE7123", student_role: "GIVER" })
+    });
+    assert.equal(regDup.status, 409, "Register must enforce unique Reg. No. lock");
+
+    const regNew = await fetch(`${base}/api/auth/register`, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ display_name: "Rohan P.", uni_email: "rohan.25bec7999@vitapstudent.ac.in", reg_no: "25BEC7999", student_role: "GIVER", vehicle_reg: "AP 39 ZZ 1234", spare_helmet: true })
+    });
+    assert.equal(regNew.status, 201);
+
+    const goOn = await (await fetch(`${base}/api/driver/status`, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ user_id: "u-karthikeya", is_online: true, active_vehicle_class: "bike", preferred_corridor_id: "vitap-vja-stn" })
+    })).json();
+    assert.equal(goOn.user.is_online, 1);
+
+    const liveReq = await (await fetch(`${base}/api/instant/book`, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ rider_id: "u-meghana", pickup_hub_id: "vitap-gate1", drop_hub_id: "vja-rly", vehicle_class: "bike", state_code: "AP", dispatch_mode: "LIVE_GIVER" })
+    })).json();
+    assert.equal(liveReq.status, "REQUESTED");
+    assert.ok(liveReq.start_pin && liveReq.start_pin.length === 4);
+
+    // Lift Giver feed MUST strip private start_pin
+    const feed = await (await fetch(`${base}/api/driver/requests?user_id=u-karthikeya`)).json();
+    const seen = feed.pending_rides.find(r => r.ride_id === liveReq.ride_id);
+    assert.ok(seen, "Lift Giver must see REQUESTED ride");
+    assert.equal(seen.start_pin, undefined, "start_pin must NEVER leak to Lift Giver before pickup!");
+
+    // Two Lift Givers race to accept the exact same ride -> strictly 1 wins (200), 1 gets 409!
+    const [acc1, acc2] = await Promise.all([
+      fetch(`${base}/api/driver/rides/${liveReq.ride_id}/accept`, {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ driver_user_id: "u-karthikeya" })
+      }),
+      fetch(`${base}/api/driver/rides/${liveReq.ride_id}/accept`, {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ driver_user_id: "u-ananya" })
+      })
+    ]);
+    const codes = [acc1.status, acc2.status].sort();
+    assert.deepEqual(codes, [200, 409], "Concurrent Accept race must yield exactly one 200 and one 409!");
+    const winnerId = acc1.status === 200 ? "u-karthikeya" : "u-ananya";
+
+    // Wrong PIN & missing helmet MUST be blocked
+    const badPin = await fetch(`${base}/api/driver/rides/${liveReq.ride_id}/start`, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ driver_user_id: winnerId, pin: "0000", helmet_confirmed: true })
+    });
+    assert.equal(badPin.status, liveReq.start_pin === "0000" ? 200 : 400);
+
+    const noHelmet = await fetch(`${base}/api/driver/rides/${liveReq.ride_id}/start`, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ driver_user_id: winnerId, pin: liveReq.start_pin, helmet_confirmed: false })
+    });
+    assert.equal(noHelmet.status, 400);
+
+    const started = await fetch(`${base}/api/driver/rides/${liveReq.ride_id}/start`, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ driver_user_id: winnerId, pin: liveReq.start_pin, helmet_confirmed: true })
+    });
+    assert.equal(started.status, 200);
+    assert.equal((await started.json()).ride.status, "IN_PROGRESS");
+
+    const preTip = await fetch(`${base}/api/instant/${liveReq.ride_id}/tip`, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ amount: 20 })
+    });
+    assert.equal(preTip.status, 400, "Pre-trip tip must stay blocked");
+
+    const done = await (await fetch(`${base}/api/driver/rides/${liveReq.ride_id}/complete`, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ driver_user_id: winnerId })
+    })).json();
+    assert.equal(done.ride.status, "COMPLETED");
+
+    const postTip = await fetch(`${base}/api/instant/${liveReq.ride_id}/tip`, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ amount: 20 })
+    });
+    assert.equal(postTip.status, 200, "Post-trip tip unlocks cleanly");
+    const afterStats = await (await fetch(`${base}/api/driver/requests?user_id=${winnerId}`)).json();
+    assert.equal(afterStats.completed_count, 1);
+    assert.equal(afterStats.platform_commission_inr, 0);
+    assert.ok(afterStats.earnings_inr >= liveReq.base_fare_inr + 20);
+    console.log("PASS: Rapido-style Lift Giver login, GO LIVE, atomic Accept race, PIN/helmet start & 0%-fee earnings");
+
     console.log("\nALL TESTS PASSED.");
   } finally {
     server.close();

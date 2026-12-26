@@ -322,6 +322,14 @@ function initSchema() {
   if (!cols.has("ratings_revealed")) db.exec("ALTER TABLE instant_rides ADD COLUMN ratings_revealed INTEGER DEFAULT 0;");
   if (!cols.has("helmet_checked")) db.exec("ALTER TABLE instant_rides ADD COLUMN helmet_checked INTEGER DEFAULT 0;");
   if (!cols.has("grace_until")) db.exec("ALTER TABLE instant_rides ADD COLUMN grace_until INTEGER;");
+  if (!cols.has("rider_name")) db.exec("ALTER TABLE instant_rides ADD COLUMN rider_name TEXT;");
+  if (!cols.has("accepted_by_user_id")) db.exec("ALTER TABLE instant_rides ADD COLUMN accepted_by_user_id TEXT;");
+  if (!cols.has("accepted_at")) db.exec("ALTER TABLE instant_rides ADD COLUMN accepted_at TEXT;");
+  if (!cols.has("started_at")) db.exec("ALTER TABLE instant_rides ADD COLUMN started_at TEXT;");
+  if (!cols.has("completed_at")) db.exec("ALTER TABLE instant_rides ADD COLUMN completed_at TEXT;");
+  if (!cols.has("declined_by_json")) db.exec("ALTER TABLE instant_rides ADD COLUMN declined_by_json TEXT DEFAULT '[]';");
+  if (!cols.has("requested_luggage")) db.exec("ALTER TABLE instant_rides ADD COLUMN requested_luggage TEXT DEFAULT 'BACKPACK_ONLY';");
+  if (!cols.has("dispatch_mode")) db.exec("ALTER TABLE instant_rides ADD COLUMN dispatch_mode TEXT DEFAULT 'AUTO';");
 
   const tripCols = new Set(db.prepare("PRAGMA table_info(corridor_trips)").all().map(c => c.name));
   if (!tripCols.has("wave_tag")) db.exec("ALTER TABLE corridor_trips ADD COLUMN wave_tag TEXT;");
@@ -330,6 +338,9 @@ function initSchema() {
   if (!tripCols.has("luggage_tier")) db.exec("ALTER TABLE corridor_trips ADD COLUMN luggage_tier TEXT DEFAULT 'CABIN_BAG';");
   if (!tripCols.has("transport_ref")) db.exec("ALTER TABLE corridor_trips ADD COLUMN transport_ref TEXT;");
   if (!tripCols.has("transport_date")) db.exec("ALTER TABLE corridor_trips ADD COLUMN transport_date TEXT;");
+
+  const bkCols = new Set(db.prepare("PRAGMA table_info(pool_bookings)").all().map(c => c.name));
+  if (!bkCols.has("approval_status")) db.exec("ALTER TABLE pool_bookings ADD COLUMN approval_status TEXT DEFAULT 'CONFIRMED';");
 
   const userCols = new Set(db.prepare("PRAGMA table_info(users)").all().map(c => c.name));
   const addUserCol = (name, def) => { if (!userCols.has(name)) db.exec(`ALTER TABLE users ADD COLUMN ${name} ${def};`); };
@@ -355,6 +366,10 @@ function initSchema() {
   addUserCol("trust_tier", "TEXT DEFAULT 'UNVERIFIED'");
   addUserCol("vouched_by_json", "TEXT DEFAULT '[]'");
   addUserCol("semester_valid_until", "TEXT");
+  addUserCol("is_online", "INTEGER DEFAULT 0");
+  addUserCol("active_vehicle_class", "TEXT DEFAULT 'bike'");
+  addUserCol("preferred_corridor_id", "TEXT DEFAULT 'vitap-vja-stn'");
+  addUserCol("last_seen_at", "TEXT");
 }
 
 function seedIfEmpty() {
