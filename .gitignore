@@ -1,0 +1,33 @@
+# Dependencies
+node_modules/
+mobile/node_modules/
+
+# Environment & Secrets (NEVER commit real keys!)
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.jks
+*.keystore
+
+# Local SQLite database & runtime artifacts
+data/
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+
+# Mobile / Expo build caches
+.expo/
+mobile/.expo/
+dist/
+mobile/dist/
+mobile/web-build/
+android/
+ios/
+
+# Logs & OS junk
+*.log
+.DS_Store
+Thumbs.db

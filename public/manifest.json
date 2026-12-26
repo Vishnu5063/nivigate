@@ -1,0 +1,16 @@
+{
+  "name": "niviGate — VIT-AP Student Rides & Pool",
+  "short_name": "niviGate",
+  "description": "VIT-AP University verified student carpooling, ID + 3-hour face check, fair dynamic fares, and zero-number Pulse chat.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f4f7f7",
+  "theme_color": "#0d9488",
+  "icons": [
+    {
+      "src": "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 192 192'%3E%3Crect width='192' height='192' rx='44' fill='%230d9488'/%3E%3Ctext x='96' y='124' font-family='Arial,sans-serif' font-size='78' font-weight='800' text-anchor='middle' fill='%23ffffff'%3EnG%3C/text%3E%3C/svg%3E",
+      "sizes": "192x192",
+      "type": "image/svg+xml"
+    }
+  ]
+}

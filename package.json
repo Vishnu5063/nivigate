@@ -1,0 +1,18 @@
+{
+  "name": "nivigate-vitap",
+  "version": "1.0.0",
+  "description": "niviGate — VIT-AP University student-first rides, A->B->C carpooling, ID + 3-hour face check, fair dynamic fares, and zero-number Pulse chat.",
+  "main": "server/index.js",
+  "scripts": {
+    "start": "node server/index.js",
+    "start:cluster": "node server/cluster.js",
+    "test": "node server/test.js",
+    "loadtest": "node server/loadtest.js"
+  },
+  "dependencies": {
+    "cors": "^2.8.5",
+    "express": "^5.1.0",
+    "maplibre-gl": "^4.7.1",
+    "socket.io": "^4.8.1"
+  }
+}

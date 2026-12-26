@@ -1,0 +1,748 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#0d9488" />
+  <title>niviGate · VIT-AP Student Rides &amp; Pool</title>
+  <meta name="description" content="niviGate — VIT-AP University verified student carpooling &amp; instant rides: ID card + registry check, face tally &amp; 3-hour live re-check, dynamic weather/traffic/time fares, and zero-number Pulse chat." />
+  <link rel="manifest" href="/manifest.json" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230d9488'/%3E%3Ctext x='16' y='21' font-family='Arial,sans-serif' font-size='13' font-weight='800' text-anchor='middle' fill='%23ffffff'%3EnG%3C/text%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="/vendor/maplibre-gl/maplibre-gl.css" />
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <!-- Clean niviGate VIT-AP Topbar -->
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <div class="brand-mark">nG</div>
+        <div>
+          <div class="brand-title" data-i18n="brandTitle">niviGate · VIT-AP</div>
+          <div class="brand-sub" data-i18n="brandSub">ID + Face Verified · Student Rides &amp; Pool</div>
+        </div>
+      </div>
+
+      <div class="top-controls">
+        <button id="faceTimerPill" class="face-pill face-ok" title="3-Hour Continuous Face Check">Face ✓ · 3h</button>
+        <select id="langSelect" aria-label="Language">
+          <option value="en">English</option>
+          <option value="te">తెలుగు</option>
+        </select>
+        <select id="personaSelect" aria-label="Active Student"></select>
+        <button id="btnOpenRegister" class="btn btn-primary btn-sm">Verify ID / Face</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="app-shell">
+    <!-- Clean 3-Tab Navigation -->
+    <nav class="nav-tabs desktop-nav" role="tablist">
+      <button class="nav-tab active" data-view="ride" id="navRide" data-i18n="navRide">Campus Ride</button>
+      <button class="nav-tab" data-view="pulse" id="navPulse" data-i18n="navPulse">Pulse Board</button>
+      <button class="nav-tab" data-view="safety" id="navSafety" data-i18n="navSafety">ID &amp; Safety</button>
+    </nav>
+
+    <!-- ================================================================= -->
+    <!-- VIEW 1: CAMPUS RIDE & POOL (Source → Destination + Dynamic Fare!) -->
+    <!-- ================================================================= -->
+    <section id="view-ride">
+      <div class="subtabs">
+        <button class="subtab active" data-sub="instant" data-i18n="subInstant">Instant &amp; Fair Fare</button>
+        <button class="subtab" data-sub="pool" data-i18n="subPool">Student Pool (A→B→C)</button>
+        <button class="subtab" data-sub="parcel" data-i18n="subParcel">Hostel Parcel</button>
+      </div>
+
+      <!-- SUB 1: SOURCE -> DESTINATION + 4-FACTOR FARE + APPLE MAPS -->
+      <div id="sub-instant" class="grid-2">
+        <div class="stack">
+          <div class="card">
+            <div class="card-head">
+              <h2 class="card-title" data-i18n="instantTitle">Where are you heading?</h2>
+              <span class="badge badge-emerald" id="weatherBadge">☀ Loading weather…</span>
+            </div>
+
+            <!-- Source -> Destination Picker -->
+            <div class="sd-box">
+              <div class="sd-row">
+                <span class="sd-dot sd-from"></span>
+                <div class="field" style="flex:1;">
+                  <label for="pickupHub" data-i18n="lblSource">From (Campus / Safe Hub)</label>
+                  <select id="pickupHub"></select>
+                </div>
+              </div>
+              <div class="sd-divider">
+                <button id="btnSwapHubs" class="swap-btn" title="Swap source &amp; destination">⇅</button>
+              </div>
+              <div class="sd-row">
+                <span class="sd-dot sd-to"></span>
+                <div class="field" style="flex:1;">
+                  <label for="dropHub" data-i18n="lblDest">To (Destination Hub)</label>
+                  <select id="dropHub"></select>
+                </div>
+              </div>
+            </div>
+
+            <div id="safeHubChips" class="chip-row" style="margin-top:8px;"></div>
+
+            <!-- 4-Factor Fair Fare Controls (Distance + Traffic + Weather + Time) -->
+            <div class="factor-grid">
+              <div class="field">
+                <label for="trafficSel">Traffic</label>
+                <select id="trafficSel">
+                  <option value="auto">Auto (Rush Aware)</option>
+                  <option value="smooth">Smooth (1.00×)</option>
+                  <option value="moderate">Moderate (1.12×)</option>
+                  <option value="heavy">Heavy Jam (1.26×)</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="weatherSel">Weather</label>
+                <select id="weatherSel">
+                  <option value="auto">Auto / Live</option>
+                  <option value="clear">Clear (1.00×)</option>
+                  <option value="heatwave">Hot &gt;38°C (1.08×)</option>
+                  <option value="fog">Morning Fog (1.10×)</option>
+                  <option value="light_rain">Light Rain (1.14×)</option>
+                  <option value="heavy_rain">Heavy Rain (1.24×)</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="timeSel">Time of Day</label>
+                <select id="timeSel">
+                  <option value="auto">Auto (IST Now)</option>
+                  <option value="off_peak">Off-Peak −5% (0.95×)</option>
+                  <option value="standard">Standard (1.00×)</option>
+                  <option value="class_rush">Class/Train Rush (1.10×)</option>
+                  <option value="late_night">Late Night (1.18×)</option>
+                </select>
+              </div>
+            </div>
+
+            <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;margin-top:10px;">
+              <button id="btnToggleBreakdown" class="btn btn-sm">Why this fare? ▾</button>
+              <button id="btnGetQuotes" class="btn btn-primary" data-i18n="btnCompare">Calculate Fare &amp; Route</button>
+            </div>
+
+            <div id="fareBreakdownBox" class="hidden fare-breakdown"></div>
+            <div id="quoteNote" class="muted" style="margin-top:8px;"></div>
+            <div id="quotesContainer" class="quote-grid"></div>
+          </div>
+
+          <div class="card">
+            <div class="card-head">
+              <h2 class="card-title">Your Active &amp; Recent Rides</h2>
+              <span class="muted">3h face check enforced on booking</span>
+            </div>
+            <div id="instantRidesList" class="stack"></div>
+          </div>
+        </div>
+
+        <!-- Interactive Apple Maps-Style Viewport Centered on VIT-AP Amaravati -->
+        <div id="riderMapShell" class="am-shell">
+          <div id="riderMap" class="am-map-canvas"></div>
+
+          <div class="am-top-left">
+            <div class="am-pill-bar am-glass" id="corridorPillBar">
+              <button class="am-pill active" data-map-cor="ALL">All</button>
+              <button class="am-pill" data-map-cor="vitap-vja-stn">VIT→VJA</button>
+              <button class="am-pill" data-map-cor="vitap-gnt-cap">VIT→GNT</button>
+              <button class="am-pill" data-map-cor="vitap-vga-air">VIT→VGA</button>
+              <button class="am-pill" data-map-cor="vitap-internal">Campus</button>
+              <button class="am-pill" data-map-cor="nh65-hyd-vja">VJA↔HYD</button>
+            </div>
+          </div>
+
+          <div class="am-controls">
+            <button id="btnMap3D" class="am-ctrl-btn am-glass" title="Toggle 3D Tilt &amp; Buildings">3D</button>
+            <button id="btnMapTheme" class="am-ctrl-btn am-glass" title="Toggle Day / Night Map">☾</button>
+            <button id="btnMapTraffic" class="am-ctrl-btn am-glass on" title="Toggle Traffic Overlay">T</button>
+            <button id="btnMapTolls" class="am-ctrl-btn am-glass on" title="Toggle Toll Plazas">₹</button>
+            <button id="btnMapFit" class="am-ctrl-btn am-glass" title="Fit VIT-AP Overview">⌖</button>
+            <div class="am-zoom-stack am-glass">
+              <button id="btnMapZoomIn" title="Zoom in">+</button>
+              <button id="btnMapZoomOut" title="Zoom out">−</button>
+            </div>
+          </div>
+
+          <div class="am-sheet am-glass" id="amSheet">
+            <div class="am-grabber"></div>
+            <div class="am-sheet-title">
+              <span id="amSheetTitle">VIT-AP Campus &amp; Transit Network</span>
+              <span id="amSheetEta" class="badge badge-blue">Campus Ready</span>
+            </div>
+            <div id="amSheetSub" class="am-sheet-sub">
+              Tap a route pill or hub pin for curved directions, traffic, Safe Hub info &amp; live GPS.
+            </div>
+            <div id="amAltRouteBar" class="hidden am-alt-bar"></div>
+            <div class="am-sheet-actions">
+              <button id="btnSimGpsNormal" class="am-btn-blue">Live GPS</button>
+              <button id="btnSimGpsDeviate" class="am-btn-red">Test Deviation</button>
+              <button id="btnToggleSteps" class="am-btn-ghost">Directions ▾</button>
+              <button id="btnSheetPoolJump" class="am-btn-ghost">Pool Seats</button>
+            </div>
+            <div id="amStepsList" class="hidden am-steps-box"></div>
+          </div>
+
+          <div class="am-attribution">OpenFreeMap · OSRM</div>
+        </div>
+      </div>
+
+      <!-- SUB 2: STUDENT CORRIDOR POOL (A->B->C + Helmet/Luggage + Waves) -->
+      <div id="sub-pool" class="hidden stack">
+        <div class="festive-card">
+          <div>
+            <strong>Independent Student-Run Waves · Train, Flight, Class Rush &amp; Sankranti</strong>
+            <div class="muted">Zero-profit fuel+toll split (not affiliated with VIT-AP IT). Match batchmates heading to VJA Station, VGA Airport, Guntur, or Hyderabad.</div>
+          </div>
+          <div class="chip-row">
+            <button class="btn btn-sm festive-active" data-wave-filter="ALL">All Waves</button>
+            <button class="btn btn-sm" data-wave-filter="train_wave">Train Wave</button>
+            <button class="btn btn-sm" data-wave-filter="women_night">Women-Only</button>
+            <button class="btn btn-sm" data-wave-filter="nh65">HYD Convoy</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <div>
+              <h2 class="card-title">Offer Your Empty Seat / Bike Pillion (A→B→C)</h2>
+              <span class="muted">Verified Lift Givers share actual fuel + toll fairly (capped under 90% cost).</span>
+            </div>
+            <button id="btnToggleOfferTrip" class="btn btn-primary btn-sm">+ Offer Lift</button>
+          </div>
+          <div id="offerTripForm" class="hidden" style="padding-top:10px;border-top:1px solid var(--border);">
+            <div class="form-row">
+              <div class="field">
+                <label for="newTripCorridor">Route (Source → Via → Dest)</label>
+                <select id="newTripCorridor"></select>
+              </div>
+              <div class="field">
+                <label for="newTripVehicle">Vehicle</label>
+                <select id="newTripVehicle">
+                  <option value="bike">Bike / Scooter Pillion</option>
+                  <option value="hatchback">Hatchback</option>
+                  <option value="sedan" selected>Sedan</option>
+                  <option value="suv">SUV</option>
+                </select>
+              </div>
+              <div class="field" style="flex:0 1 110px;">
+                <label for="newTripSeats">Spare Seats</label>
+                <select id="newTripSeats">
+                  <option value="1">1 seat</option>
+                  <option value="2">2 seats</option>
+                  <option value="3" selected>3 seats</option>
+                  <option value="4">4 seats</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="newTripLuggageTier">Max Luggage</label>
+                <select id="newTripLuggageTier">
+                  <option value="BACKPACK_ONLY">Backpack Only (Bike)</option>
+                  <option value="CABIN_BAG" selected>1 Cabin Bag</option>
+                  <option value="TROLLEY_2">Large Trolley (1–2)</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="newTripTime">Departure</label>
+                <input id="newTripTime" type="text" value="Today · 05:30 PM" />
+              </div>
+              <div class="field" style="flex:0 1 140px;">
+                <label for="newTripRef">Train/Flight # (opt.)</label>
+                <input id="newTripRef" type="text" placeholder="e.g. 12727" />
+              </div>
+            </div>
+            <div class="chip-row" style="margin-top:8px;justify-content:space-between;">
+              <div class="chip-row" style="gap:12px;">
+                <label class="chk-inline"><input type="checkbox" id="newTripWomen" /> Women-Only</label>
+                <label class="chk-inline"><input type="checkbox" id="newTripHelmet" checked /> Spare Helmet</label>
+                <label class="chk-inline"><input type="checkbox" id="newTripLuggage" checked /> Boot Space Open</label>
+              </div>
+              <button id="btnCreateTrip" class="btn btn-dark">Publish Student Lift</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Train / Flight Group-Up Matcher (User-Entered — Zero IRCTC/Airline Scraping) -->
+        <div class="card stack" style="gap:10px;">
+          <div class="card-head" style="margin-bottom:0;">
+            <div>
+              <h2 class="card-title">Train &amp; Flight Group-Up (VJA Stn / VGA Airport)</h2>
+              <span class="muted">Enter your Train # or Flight # (no PNR scraping) to split an auto/cab with classmates on the same trip.</span>
+            </div>
+            <span class="badge badge-blue">Zero-Profit Split</span>
+          </div>
+          <div class="form-row">
+            <div class="field" style="flex:0 1 115px;">
+              <label for="tgType">Mode</label>
+              <select id="tgType"><option value="TRAIN">Train</option><option value="FLIGHT">Flight</option></select>
+            </div>
+            <div class="field" style="flex:0 1 130px;">
+              <label for="tgCode">Train / Flight #</label>
+              <input id="tgCode" type="text" placeholder="e.g. 12727" />
+            </div>
+            <div class="field" style="flex:0 1 140px;">
+              <label for="tgDate">Travel Date</label>
+              <input id="tgDate" type="text" value="2026-12-27" />
+            </div>
+            <div class="field" style="flex:0 1 140px;">
+              <label for="tgLuggage">My Bag Size</label>
+              <select id="tgLuggage">
+                <option value="BACKPACK_ONLY">Backpack Only</option>
+                <option value="CABIN_BAG" selected>1 Cabin Bag</option>
+                <option value="TROLLEY_2">Large Trolley</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="tgNote">Note</label>
+              <input id="tgNote" type="text" placeholder="Leaving Gate 1 at 4:45 PM" />
+            </div>
+            <button id="btnJoinTravelGroup" class="btn btn-primary">Post &amp; Match</button>
+          </div>
+          <div id="travelGroupsList" class="chip-row" style="gap:8px;"></div>
+        </div>
+
+        <div class="card-subtle" style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;">
+          <span class="muted"><strong>Booking a pool seat?</strong> Select your bag size so bikes/small cars don't get overloaded:</span>
+          <select id="bookingLuggageSel" aria-label="My luggage size">
+            <option value="BACKPACK_ONLY">Backpack Only (fits Bike)</option>
+            <option value="CABIN_BAG" selected>1 Cabin Bag (Hatchback+)</option>
+            <option value="TROLLEY_2">Large Trolley (Sedan/SUV)</option>
+          </select>
+        </div>
+
+        <div id="fallbackBanner" class="hidden card" style="border-color:var(--warn);background:var(--warn-bg);"></div>
+        <div id="corridorTripsList" class="stack"></div>
+      </div>
+
+      <!-- SUB 3: HOSTEL RELAY PARCEL -->
+      <div id="sub-parcel" class="hidden grid-2">
+        <div class="card">
+          <div class="card-head">
+            <h2 class="card-title">Send Sealed Student Parcel</h2>
+            <span class="badge badge-blue">Campus ↔ City</span>
+          </div>
+          <div class="stack">
+            <div class="form-row">
+              <div class="field">
+                <label for="parcelPickup">From Hub</label>
+                <select id="parcelPickup"></select>
+              </div>
+              <div class="field">
+                <label for="parcelDrop">To Hub</label>
+                <select id="parcelDrop"></select>
+              </div>
+            </div>
+            <div class="form-row">
+              <div class="field">
+                <label for="parcelItem">Item</label>
+                <select id="parcelItem">
+                  <option>Lab Record / Assignment Notes</option>
+                  <option>Laptop Charger / Electronics</option>
+                  <option>Medicines (Prescription)</option>
+                  <option>Home Lunchbox / Snacks</option>
+                  <option>Documents / ID Envelope</option>
+                </select>
+              </div>
+              <div class="field" style="flex:0 1 120px;">
+                <label for="parcelWeight">Weight (kg)</label>
+                <input id="parcelWeight" type="number" step="0.1" min="0.1" max="5" value="0.5" />
+              </div>
+            </div>
+            <label class="chk-inline">
+              <input type="checkbox" id="parcelOpenBox" />
+              Open-box inspection confirmed; zero cash or prohibited items.
+            </label>
+            <div>
+              <button id="btnCreateParcel" class="btn btn-primary">Post Parcel Order</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <h2 class="card-title">Active Relay Orders</h2>
+          </div>
+          <div id="parcelsList" class="stack"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================================================================= -->
+    <!-- VIEW 2: OPEN CAMPUS PULSE BOARD (ZERO-NUMBER PRIVATE CHAT)        -->
+    <!-- ================================================================= -->
+    <section id="view-pulse" class="hidden stack">
+      <div class="card">
+        <div class="card-head">
+          <div>
+            <h2 class="card-title" data-i18n="pulseTitle">Campus Pulse Board · Private Chat (No Phone # Needed)</h2>
+            <span class="muted">Ask or offer in English/Telugu. Only ID + Face verified students (active 3h check) can post.</span>
+          </div>
+        </div>
+        <div class="form-row">
+          <div class="field" style="flex:3 1 260px;">
+            <label for="pulseInput">Ask or Offer a Lift</label>
+            <div style="display:flex;gap:6px;">
+              <input id="pulseInput" type="text" style="flex:1;min-width:0;" placeholder='e.g. "Anyone going from VIT-AP MH-2 to Vijayawada Railway Station at 6am?"' />
+              <button id="btnVoicePulse" class="btn" title="Speak in Telugu or English">🎤 Voice</button>
+            </div>
+          </div>
+          <div class="field" style="flex:0 1 165px;">
+            <label for="pulseGate">Visibility Circle</label>
+            <select id="pulseGate">
+              <option value="ALL_KYC">All Verified VIT-AP</option>
+              <option value="WOMEN_ONLY">Women-Only Circle</option>
+              <option value="CORP_EDU">Edu / Batch Circle</option>
+            </select>
+          </div>
+          <button id="btnPostPulse" class="btn btn-primary">Post Pulse</button>
+        </div>
+        <div class="chip-row" style="margin-top:8px;">
+          <span class="muted">Samples:</span>
+          <button class="chip" data-sample-pulse="Anyone going from VIT-AP Gate 1 to Vijayawada Railway Station at 5:30pm?">VIT-AP→VJA Stn</button>
+          <button class="chip" data-sample-pulse="Going from MH-2 to Guntur via Mangalagiri 8am, spare helmet!">MH-2→Guntur (helmet)</button>
+          <button class="chip" data-sample-pulse="Leaving VIT-AP to Gannavaram Airport 6am tomorrow, 2 seats, luggage ok">VIT-AP→Airport</button>
+          <button class="chip" data-sample-pulse="Evaraina Uppal nunchi Warangal ki 7:30am ki velthunnara?">Tinglish</button>
+        </div>
+        <div id="pulsePreview" class="muted" style="margin-top:8px;"></div>
+        <div id="pulseError" class="hidden banner banner-danger" style="margin:8px 0 0;"></div>
+      </div>
+
+      <div class="grid-2">
+        <div class="stack">
+          <div style="display:flex;justify-content:space-between;align-items:center;">
+            <span class="muted" id="pulseFeedMeta">Loading Pulses...</span>
+            <span class="muted">Auto-expires depart + 30m</span>
+          </div>
+          <div id="pulseFeedList" class="stack"></div>
+        </div>
+
+        <div class="card">
+          <div id="chatEmpty" class="muted" style="padding:32px 12px;text-align:center;">
+            Tap <strong>Reply Privately</strong> on any Pulse to coordinate without sharing mobile numbers.
+          </div>
+          <div id="chatActive" class="hidden stack">
+            <div class="card-head" style="margin-bottom:4px;padding-bottom:10px;border-bottom:1px solid var(--border);">
+              <div>
+                <div style="font-weight:700;" id="chatPeerName"></div>
+                <div class="muted" id="chatMeta"></div>
+              </div>
+              <span class="badge badge-emerald">Number Hidden</span>
+            </div>
+
+            <div id="chatLog" class="chat-log"></div>
+
+            <div id="escrowBanner" class="hidden banner banner-emerald" style="margin:0;"></div>
+            <div id="chatScrubError" class="hidden banner banner-danger" style="margin:0;"></div>
+
+            <div class="chip-row">
+              <span class="muted">Test Shield:</span>
+              <button class="chip" data-chat-test="Call me 98401 23456">Raw #</button>
+              <button class="chip" data-chat-test="Telugu digits ౯౮౪౦౧౨౩౪౫౬">Telugu #</button>
+              <button class="chip" data-chat-test="Pay advance student@ybl">UPI @ybl</button>
+            </div>
+
+            <div style="display:flex;gap:8px;">
+              <input id="chatInput" type="text" style="flex:1;min-width:0;" placeholder="Type message (mobile # &amp; UPI blocked)..." />
+              <button id="btnSendChat" class="btn btn-dark">Send</button>
+            </div>
+            <div style="display:flex;flex-wrap:wrap;gap:8px;justify-content:space-between;align-items:center;">
+              <button id="btnSendOffer" class="btn btn-primary btn-sm">Send Cost-Share Offer Card</button>
+              <span class="muted">Chats auto-expire after 7 days</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================================================================= -->
+    <!-- VIEW 3: ID VERIFICATION, 3H FACE CHECK & CAMPUS SAFETY            -->
+    <!-- ================================================================= -->
+    <section id="view-safety" class="hidden stack">
+      <div class="banner banner-emerald" style="margin:0;">
+        <strong>Independent Student-Welfare Project (0% Profit Margin):</strong> Not officially affiliated with VIT-AP University IT/ERP. Student status is verified cleanly via <strong>@vitapstudent.ac.in / @vitap.ac.in Inbox OTP + ID Card + Face Tally + Peer Vouching</strong> — zero university IT bypass or scraping.
+      </div>
+      <div class="grid-kpi" id="welfareImpactKpis"></div>
+      <div class="card">
+        <div class="card-head" style="margin-bottom:6px;">
+          <div>
+            <h2 class="card-title">Offline Corridor Maps (Low-Signal Ready)</h2>
+            <div class="muted" id="offlinePackStatus">Download VIT-AP routes, Safe Meet Hubs &amp; turn-by-turn steps while online.</div>
+          </div>
+          <div class="chip-row">
+            <button id="btnDownloadOfflinePack" class="btn btn-primary btn-sm">Download Offline Maps</button>
+            <button id="btnClearOfflinePack" class="btn btn-sm">Clear</button>
+          </div>
+        </div>
+        <div id="offlinePreviewBox"></div>
+      </div>
+      <div class="grid-kpi" id="safetyKpis"></div>
+
+      <div class="grid-equal">
+        <div class="card stack">
+          <div class="card-head" style="margin-bottom:0;">
+            <div>
+              <h2 class="card-title">My Student ID, Trust Tier &amp; 3-Hour Face Check</h2>
+              <span class="muted">Both Lift Givers and Lift Takers re-verify live face every 3 hours while using the app.</span>
+            </div>
+          </div>
+          <div id="myStudentCard" class="card-subtle stack" style="gap:6px;"></div>
+          <div class="chip-row">
+            <button id="btnLaunchWizard" class="btn btn-primary btn-sm">ID + Face Registration</button>
+            <button id="btnRecheckNow" class="btn btn-dark btn-sm">Show Face Now</button>
+            <button id="btnExpireDemo" class="btn btn-sm">Test 3h Expiry</button>
+            <button id="btnVouchStudent" class="btn btn-emerald btn-sm">Vouch Classmate (Web-of-Trust)</button>
+            <button id="btnDeleteFace" class="btn btn-danger btn-sm">Delete My Face Data</button>
+          </div>
+          <div class="muted" style="font-size:11px;">
+            <strong>Privacy (DPDP Act 2023):</strong> Only salted SHA-256 face descriptor hashes are stored — zero raw selfie photos on disk. Students under 18 require verifiable parental consent (Sec 9).
+          </div>
+        </div>
+
+        <div class="card stack">
+          <div class="card-head" style="margin-bottom:0;">
+            <h2 class="card-title">Recent Face Check-In Logs</h2>
+            <span class="badge badge-blue">Every 3 hrs</span>
+          </div>
+          <div id="faceLogsList" class="stack"></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <div>
+            <h2 class="card-title">Zero-IT Community Trust List (Demo Records)</h2>
+            <span class="muted">Demo list shows active, expired, and moderated IDs. Any valid active cohort ID (e.g. 25BCE7401) can self-verify via Edu-Email OTP.</span>
+          </div>
+          <span class="badge badge-emerald">No IT API Needed</span>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th>Reg. No.</th><th>Student</th><th>School / Hostel</th><th>Role / Vehicle</th><th>Status</th><th>Valid Until</th></tr>
+            </thead>
+            <tbody id="registryTableBody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="grid-equal">
+        <div class="card">
+          <div class="card-head">
+            <h2 class="card-title">Campus Trip Circle &amp; Emergency</h2>
+          </div>
+          <div id="safetyTripCircle" class="chip-row" style="margin-bottom:8px;"></div>
+          <div style="display:flex;gap:8px;margin-bottom:10px;">
+            <input id="newCircleContact" type="text" style="flex:1;" placeholder="e.g. Roommate / Amma / LH-1 Warden" />
+            <button id="btnAddCircle" class="btn btn-primary btn-sm">+ Add</button>
+          </div>
+          <div class="banner banner-danger" style="margin:0;">
+            <strong>Emergency Campus Patrol:</strong> One-tap SOS alerts Trip Circle + VIT-AP Main Gate Security &amp; <strong>112</strong>.
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <h2 class="card-title">Human-First Appeals (≤4h Max Hold)</h2>
+          </div>
+          <div id="grievanceQueue" class="stack"></div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Mobile Bottom Tab Bar (PWA) -->
+  <nav class="mobile-bottom-nav" aria-label="Mobile Navigation">
+    <button class="mob-tab active" data-view="ride">Campus Ride</button>
+    <button class="mob-tab" data-view="pulse">Pulse Board</button>
+    <button class="mob-tab" data-view="safety">ID &amp; Safety</button>
+  </nav>
+
+  <!-- ================================================================= -->
+  <!-- MODAL 1: 3-STEP STUDENT ID + REGISTRY + FACE TALLY REGISTRATION   -->
+  <!-- ================================================================= -->
+  <div id="registerModal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal-card modal-wide stack">
+      <div class="card-head" style="margin-bottom:0;">
+        <div>
+          <h2 class="card-title">niviGate Student ID, Edu-OTP &amp; Face Registration</h2>
+          <div class="muted">Independent zero-IT mode · Do not upload real personal IDs in this demo.</div>
+        </div>
+        <button id="btnCloseRegister" class="btn btn-sm">Close</button>
+      </div>
+
+      <div class="wizard-steps">
+        <span class="w-step active" id="wStep1">1. Edu-Email OTP &amp; ID</span>
+        <span class="w-step" id="wStep2">2. Format &amp; Dup Lock</span>
+        <span class="w-step" id="wStep3">3. Face Tally (3h)</span>
+      </div>
+
+      <!-- Step 1 & 2: Role + Edu-Email OTP + ID Card + Minor Consent -->
+      <div class="grid-equal">
+        <div class="stack" style="gap:8px;">
+          <div class="field">
+            <label for="regRole">Registering As</label>
+            <select id="regRole">
+              <option value="TAKER">Lift Taker (Passenger)</option>
+              <option value="GIVER">Lift Giver (Vehicle Owner)</option>
+              <option value="BOTH">Both (Giver &amp; Taker)</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="regNoInput">Registration No. (Unique Lock)</label>
+            <input id="regNoInput" type="text" placeholder="e.g. 24BEC7088 or 25BCE7401" />
+          </div>
+          <div class="field">
+            <label for="regEmailInput">University Email (Zero-IT Inbox OTP)</label>
+            <div style="display:flex;gap:6px;">
+              <input id="regEmailInput" type="text" style="flex:1;min-width:0;" placeholder="name@vitapstudent.ac.in" />
+              <button id="btnSendEduOtp" class="btn btn-sm">Send OTP</button>
+            </div>
+            <div style="display:flex;gap:6px;margin-top:4px;">
+              <input id="eduOtpInput" type="text" style="width:110px;" placeholder="6-digit OTP" />
+              <button id="btnVerifyEduOtp" class="btn btn-emerald btn-sm">Verify Email</button>
+              <span id="eduOtpStatus" class="muted" style="align-self:center;"></span>
+            </div>
+          </div>
+          <div id="giverFields" class="hidden stack" style="gap:6px;">
+            <div class="field">
+              <label for="regVehicleInput">Vehicle Plate (RC)</label>
+              <input id="regVehicleInput" type="text" placeholder="e.g. AP 39 KL 8810" />
+            </div>
+            <label class="chk-inline"><input type="checkbox" id="regDlChk" /> Valid Driving Licence + RC confirmed</label>
+            <label class="chk-inline"><input type="checkbox" id="regHelmetChk" checked /> I carry a spare ISI helmet (for 2-wheelers)</label>
+          </div>
+          <label class="chk-inline"><input type="checkbox" id="regMinorChk" /> I am under 18 (fresher — requires parental consent)</label>
+          <div id="minorFields" class="hidden stack" style="gap:4px;">
+            <input id="guardianContactInput" type="text" placeholder="Parent/Guardian name &amp; masked contact" />
+            <label class="chk-inline"><input type="checkbox" id="parentalConsentChk" /> Verifiable parental consent confirmed (DPDP Sec 9)</label>
+          </div>
+          <div class="chip-row">
+            <span class="muted">Demo IDs:</span>
+            <button class="chip" data-demo-id="24BEC7088|siddharth.24bec7088@vitapstudent.ac.in|BOTH|AP 39 KL 8810">New (24BEC7088)</button>
+            <button class="chip" data-demo-id="25BCE7401|asha.25bce7401@vitapstudent.ac.in|TAKER|">Zero-IT (25BCE7401)</button>
+            <button class="chip" data-demo-id="22BCE7123|ananya.22bce7123@vitapstudent.ac.in|BOTH|AP 39 AB 4421">Duplicate (409)</button>
+            <button class="chip" data-demo-id="21BCE7001|vikram.21bce7001@vitapstudent.ac.in|TAKER|">Expired</button>
+          </div>
+          <button id="btnCheckUniId" class="btn btn-dark">Validate ID &amp; Check Duplicate Lock</button>
+          <div id="idCheckResult" class="muted"></div>
+        </div>
+
+        <!-- Step 3: Side-by-Side ID Face vs Live Selfie Tally -->
+        <div class="stack" style="gap:8px;">
+          <div class="face-pair">
+            <div class="face-box">
+              <div class="muted">ID Card Face</div>
+              <canvas id="idFaceCanvas" width="128" height="128" class="face-canvas"></canvas>
+              <input id="idPhotoInput" type="file" accept="image/*" class="file-mini" />
+              <button id="btnDemoIdFace" class="btn btn-sm">Use Demo ID Photo</button>
+            </div>
+            <div class="face-box">
+              <div class="muted">Live Selfie</div>
+              <video id="regVideo" autoplay playsinline muted class="face-canvas hidden"></video>
+              <canvas id="liveFaceCanvas" width="128" height="128" class="face-canvas"></canvas>
+              <div style="display:flex;gap:4px;flex-wrap:wrap;justify-content:center;">
+                <button id="btnStartRegCam" class="btn btn-sm">Camera</button>
+                <button id="btnSnapRegCam" class="btn btn-sm hidden">Snap</button>
+                <button id="btnDemoLiveMatch" class="btn btn-sm">Match Selfie</button>
+                <button id="btnDemoLiveMismatch" class="btn btn-sm">Test Mismatch</button>
+              </div>
+              <input id="livePhotoInput" type="file" accept="image/*" class="file-mini" />
+            </div>
+          </div>
+
+          <div id="regMatchBar" class="muted" style="text-align:center;">Upload or generate both images to tally similarity.</div>
+          <label class="chk-inline">
+            <input type="checkbox" id="dpdpConsentChk" />
+            I consent (DPDP Act 2023) to hash-only face verification &amp; 3-hour re-checks.
+          </label>
+          <button id="btnEnrollFace" class="btn btn-emerald">Tally Faces &amp; Complete Registration</button>
+          <div id="enrollResult" class="muted"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ================================================================= -->
+  <!-- MODAL 2: 3-HOUR LIVE FACE CHECK-IN GATE                           -->
+  <!-- ================================================================= -->
+  <div id="faceModal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal-card stack">
+      <div class="card-head" style="margin-bottom:0;">
+        <div>
+          <h2 class="card-title">3-Hour Live Face Check</h2>
+          <div class="muted" id="faceModalSub">Keep rides safe — show your face once every 3 hours.</div>
+        </div>
+        <button id="btnCloseFaceModal" class="btn btn-sm">Close</button>
+      </div>
+      <div class="banner banner-warn" style="margin:0;">
+        <strong>Liveness Challenge:</strong> <span id="livenessPromptText">Blink twice while looking at the camera</span>
+      </div>
+      <div style="display:flex;flex-direction:column;align-items:center;gap:8px;">
+        <video id="recheckVideo" autoplay playsinline muted class="face-canvas hidden" style="width:160px;height:160px;"></video>
+        <canvas id="recheckCanvas" width="128" height="128" class="face-canvas" style="width:160px;height:160px;"></canvas>
+        <div class="chip-row">
+          <button id="btnStartRecheckCam" class="btn btn-sm">Open Camera</button>
+          <button id="btnSnapRecheckCam" class="btn btn-sm hidden">Snap Selfie</button>
+          <button id="btnDemoRecheckSelfie" class="btn btn-sm">Use Demo Selfie</button>
+        </div>
+        <input id="recheckFileInput" type="file" accept="image/*" class="file-mini" />
+      </div>
+      <label class="chk-inline">
+        <input type="checkbox" id="livenessChk" checked />
+        I completed the liveness challenge above.
+      </label>
+      <button id="btnSubmitRecheck" class="btn btn-emerald">Verify Face &amp; Unlock 3 Hours</button>
+      <div id="recheckStatus" class="muted"></div>
+    </div>
+  </div>
+
+  <!-- WhatsApp Zero-Number Share Card Modal -->
+  <div id="shareModal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal-card stack">
+      <div class="card-head" style="margin-bottom:0;">
+        <h2 class="card-title">Zero-Number WhatsApp Share Card</h2>
+        <button id="btnCloseShare" class="btn btn-sm">Close</button>
+      </div>
+      <p class="muted" style="margin:0;">Paste into your hostel/branch WhatsApp group — batchmates reply safely in-app without exposing phone numbers.</p>
+      <textarea id="shareCardText" rows="5" readonly></textarea>
+      <button id="btnCopyShare" class="btn btn-primary">Copy Share Card</button>
+    </div>
+  </div>
+
+  <!-- Multilingual AI Support Bot (English · తెలుగు · हिन्दी) -->
+  <button id="btnSupportFab" class="support-fab" aria-label="Open niviGate AI Support">Assist · సహాయం · मदद</button>
+  <aside id="supportDrawer" class="support-drawer hidden" role="dialog" aria-label="niviGate Multilingual Support Bot">
+    <div class="support-drawer-head">
+      <div>
+        <div style="font-weight:700;font-size:13.5px;">niviGate Assist</div>
+        <div style="font-size:10.5px;opacity:0.86;">AI Support · 112 Safety Escalation</div>
+      </div>
+      <div style="display:flex;align-items:center;gap:6px;">
+        <select id="supportLang" aria-label="Support Language" style="border:none;border-radius:7px;padding:3px 6px;font-size:11px;background:rgba(255,255,255,0.18);color:#fff;">
+          <option value="" style="color:#0f172a;">Auto</option>
+          <option value="en" style="color:#0f172a;">EN</option>
+          <option value="te" style="color:#0f172a;">తెలుగు</option>
+          <option value="hi" style="color:#0f172a;">हिन्दी</option>
+        </select>
+        <button id="btnCloseSupport" class="btn btn-sm" style="background:rgba(255,255,255,0.2);color:#fff;border:none;">✕</button>
+      </div>
+    </div>
+    <div id="supportMessages" class="support-messages"></div>
+    <div id="supportChips" class="chip-row" style="padding:6px 9px;background:#fff;border-top:1px solid var(--border);"></div>
+    <div class="support-input-row">
+      <input id="supportInput" type="text" placeholder="Ask in EN / తెలుగు / हिन्दी…" />
+      <button id="btnSendSupport" class="btn btn-primary btn-sm">Send</button>
+    </div>
+  </aside>
+
+  <div id="toast" class="toast hidden"></div>
+
+  <script src="/vendor/maplibre-gl/maplibre-gl.js"></script>
+  <script src="/appleMapsStyle.js"></script>
+  <script src="/appleMapController.js"></script>
+  <script src="/offlineMaps.js"></script>
+  <script src="/socket.io/socket.io.js"></script>
+  <script src="/app.js"></script>
+</body>
+</html>
