@@ -11,8 +11,9 @@ services:
         value: production
       - key: PORT
         value: "3000"
+      # Use "1" on Render Free (512 MB RAM); raise to "2"-"4" on Starter/Standard plans
       - key: WEB_CONCURRENCY
-        value: "2"
+        value: "1"
       - key: JWT_SECRET
         generateValue: true
       - key: GEMINI_API_KEY
