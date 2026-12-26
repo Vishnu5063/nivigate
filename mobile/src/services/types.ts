@@ -1,11 +1,12 @@
 export interface Hub {
-  id: string;
+  hub_id: string;
   name: string;
   city: string;
   state: string;
   lat: number;
   lng: number;
   safe_features?: string[];
+  corridor_id?: string;
 }
 
 export interface Corridor {
@@ -13,7 +14,6 @@ export interface Corridor {
   code: string;
   name: string;
   highlight?: string;
-  state_code: string;
   solo_cab_rate_km: number;
 }
 
@@ -84,23 +84,28 @@ export interface TravelGroup {
   note?: string;
 }
 
+export interface FareMode {
+  mode: string;
+  label: string;
+  note?: string;
+  fare_inr: number;
+  savings_vs_solo_inr?: number;
+  is_peer_pool?: boolean;
+}
+
 export interface FareEstimate {
+  corridor_id?: string | null;
   distance_km: number;
-  duration_min: number;
-  weather?: { condition?: string; temp_c?: number; multiplier?: number };
+  est_duration_min: number;
+  applied_multiplier?: number;
+  cap_applied?: boolean;
+  weather_live?: { label?: string; condition?: string; temp_c?: number; mult?: number };
   factors?: {
-    traffic_mult?: number;
-    weather_mult?: number;
-    time_mult?: number;
-    combined_mult?: number;
-    capped?: boolean;
+    traffic?: { label?: string; mult?: number };
+    weather?: { label?: string; mult?: number };
+    time?: { label?: string; mult?: number };
   };
-  fares: {
-    vehicle_class: string;
-    label: string;
-    final_fare_inr: number;
-    base_fare_inr: number;
-  }[];
+  modes: FareMode[];
 }
 
 export interface SupportMessage {

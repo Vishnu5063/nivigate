@@ -15,11 +15,18 @@ interface Props {
   onOpenFaceCheck: () => void;
 }
 
+const MODE_TO_VEHICLE: Record<string, string> = {
+  bike_pool: "bike",
+  car_pool: "cab_mini",
+  auto_meter: "auto",
+  cab_pool: "cab_sedan",
+};
+
 export function RideScreen({ hubs, routes, user, offline, offlinePack, onOpenFaceCheck }: Props) {
-  const [pickupId, setPickupId] = useState(hubs[0]?.id || "vitap-gate1");
-  const [dropId, setDropId] = useState(hubs[3]?.id || hubs[1]?.id || "vja-rly");
+  const [pickupId, setPickupId] = useState(hubs[0]?.hub_id || "vitap-gate1");
+  const [dropId, setDropId] = useState(hubs[3]?.hub_id || hubs[1]?.hub_id || "vja-rly");
   const [estimate, setEstimate] = useState<FareEstimate | null>(null);
-  const [selectedClass, setSelectedClass] = useState("bike");
+  const [selectedMode, setSelectedMode] = useState("bike_pool");
   const [activeRide, setActiveRide] = useState<any>(null);
   const [cachedPin, setCachedPin] = useState<any>(null);
   const [busy, setBusy] = useState(false);
@@ -29,24 +36,34 @@ export function RideScreen({ hubs, routes, user, offline, offlinePack, onOpenFac
   }, []);
 
   useEffect(() => {
+    if (hubs.length && !hubs.some((h) => h.hub_id === pickupId)) setPickupId(hubs[0].hub_id);
+    if (hubs.length > 1 && !hubs.some((h) => h.hub_id === dropId)) {
+      const alt = hubs.find((h) => h.hub_id !== hubs[0].hub_id);
+      if (alt) setDropId(alt.hub_id);
+    }
+  }, [hubs]);
+
+  useEffect(() => {
     if (offline || !pickupId || !dropId || pickupId === dropId) return;
     let alive = true;
-    apiFetch<FareEstimate>(
-      `/api/campus/fare-estimate?pickup_hub=${encodeURIComponent(pickupId)}&drop_hub=${encodeURIComponent(dropId)}&traffic=auto&weather=auto`
-    )
+    apiFetch<FareEstimate>("/api/campus/fare-estimate", {
+      method: "POST",
+      body: { pickup_hub_id: pickupId, drop_hub_id: dropId, traffic: "auto", weather: "auto" },
+    })
       .then((res) => { if (alive) setEstimate(res); })
       .catch(() => {});
     return () => { alive = false; };
   }, [pickupId, dropId, offline]);
 
   const activeRoute =
+    (estimate?.corridor_id && routes[estimate.corridor_id]) ||
     routes["vitap-vja-stn"] ||
     offlinePack?.routes?.["vitap-vja-stn"] ||
     Object.values(routes)[0] ||
     null;
 
-  const pickup = hubs.find((h) => h.id === pickupId);
-  const drop = hubs.find((h) => h.id === dropId);
+  const pickup = hubs.find((h) => h.hub_id === pickupId);
+  const drop = hubs.find((h) => h.hub_id === dropId);
 
   async function bookRide() {
     if (offline) {
@@ -55,13 +72,15 @@ export function RideScreen({ hubs, routes, user, offline, offlinePack, onOpenFac
     }
     setBusy(true);
     try {
+      const vehicleClass = MODE_TO_VEHICLE[selectedMode] || "bike";
       const ride = await apiFetch("/api/instant/book", {
         method: "POST",
         body: {
           rider_id: user?.user_id || "u-ananya",
-          vehicle_class: selectedClass,
-          pickup_hub: pickupId,
-          drop_hub: dropId,
+          vehicle_class: vehicleClass,
+          pickup_hub_id: pickupId,
+          drop_hub_id: dropId,
+          state_code: pickup?.state || "AP",
         },
       });
       setActiveRide(ride);
@@ -108,13 +127,13 @@ export function RideScreen({ hubs, routes, user, offline, offlinePack, onOpenFac
         <Text style={styles.cardTitle}>Where are you heading?</Text>
         <Text style={styles.label}>From (Safe Meet Hub)</Text>
         <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.chipRow}>
-          {hubs.slice(0, 6).map((h) => (
+          {hubs.slice(0, 8).map((h) => (
             <Pressable
-              key={h.id}
-              onPress={() => setPickupId(h.id)}
-              style={[styles.chip, pickupId === h.id && styles.chipActive]}
+              key={h.hub_id}
+              onPress={() => setPickupId(h.hub_id)}
+              style={[styles.chip, pickupId === h.hub_id && styles.chipActive]}
             >
-              <Text style={[styles.chipText, pickupId === h.id && styles.chipTextActive]}>
+              <Text style={[styles.chipText, pickupId === h.hub_id && styles.chipTextActive]}>
                 {h.name.split("(")[0].trim()}
               </Text>
             </Pressable>
@@ -123,13 +142,13 @@ export function RideScreen({ hubs, routes, user, offline, offlinePack, onOpenFac
 
         <Text style={[styles.label, { marginTop: Spacing.md }]}>To (Destination)</Text>
         <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.chipRow}>
-          {hubs.slice(0, 6).map((h) => (
+          {hubs.slice(0, 8).map((h) => (
             <Pressable
-              key={h.id}
-              onPress={() => setDropId(h.id)}
-              style={[styles.chip, dropId === h.id && styles.chipActive]}
+              key={h.hub_id}
+              onPress={() => setDropId(h.hub_id)}
+              style={[styles.chip, dropId === h.hub_id && styles.chipActive]}
             >
-              <Text style={[styles.chipText, dropId === h.id && styles.chipTextActive]}>
+              <Text style={[styles.chipText, dropId === h.hub_id && styles.chipTextActive]}>
                 {h.name.split("(")[0].trim()}
               </Text>
             </Pressable>
@@ -139,28 +158,29 @@ export function RideScreen({ hubs, routes, user, offline, offlinePack, onOpenFac
         {estimate ? (
           <View style={styles.factorBox}>
             <Text style={styles.factorTitle}>
-              4-Factor Fair Fare · {estimate.distance_km} km · {estimate.duration_min} min
+              4-Factor Fair Fare · {estimate.distance_km} km · {estimate.est_duration_min} min
             </Text>
             <Text style={styles.factorSub}>
-              Weather: {estimate.weather?.condition || "Clear"} {estimate.weather?.temp_c ?? 29}°C ·{" "}
-              Traffic {estimate.factors?.traffic_mult ?? 1}× · Time {estimate.factors?.time_mult ?? 1}× · Cap 1.45×
+              Weather: {estimate.weather_live?.label || "Clear"} {estimate.weather_live?.temp_c ?? 26}°C ·{" "}
+              Traffic {estimate.factors?.traffic?.mult ?? 1}× · Time {estimate.factors?.time?.mult ?? 1}× ·{" "}
+              Factor {estimate.applied_multiplier ?? 1}× (Cap 1.45×)
             </Text>
           </View>
         ) : null}
 
         <View style={styles.vehicleRow}>
-          {(estimate?.fares || [
-            { vehicle_class: "bike", label: "Bike", final_fare_inr: 118 },
-            { vehicle_class: "auto", label: "Auto", final_fare_inr: 198 },
-            { vehicle_class: "cab_mini", label: "Cab Mini", final_fare_inr: 342 },
-          ]).slice(0, 3).map((v: any) => (
+          {(estimate?.modes || [
+            { mode: "bike_pool", label: "Bike Pool", fare_inr: 109 },
+            { mode: "car_pool", label: "Car Seat", fare_inr: 149 },
+            { mode: "auto_meter", label: "Auto", fare_inr: 366 },
+          ]).slice(0, 3).map((v) => (
             <Pressable
-              key={v.vehicle_class}
-              onPress={() => setSelectedClass(v.vehicle_class)}
-              style={[styles.vehicleCard, selectedClass === v.vehicle_class && styles.vehicleActive]}
+              key={v.mode}
+              onPress={() => setSelectedMode(v.mode)}
+              style={[styles.vehicleCard, selectedMode === v.mode && styles.vehicleActive]}
             >
-              <Text style={styles.vehicleLabel}>{v.label}</Text>
-              <Text style={styles.vehicleFare}>₹{Math.round(v.final_fare_inr)}</Text>
+              <Text style={styles.vehicleLabel}>{v.label.replace("Student ", "")}</Text>
+              <Text style={styles.vehicleFare}>₹{Math.round(v.fare_inr)}</Text>
               <Text style={styles.vehicleHint}>₹0 fee</Text>
             </Pressable>
           ))}

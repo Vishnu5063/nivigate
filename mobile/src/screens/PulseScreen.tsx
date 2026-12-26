@@ -17,8 +17,10 @@ export function PulseScreen({ user, offline }: Props) {
   async function loadPulses() {
     if (offline) return;
     try {
-      const data = await apiFetch<any[]>(`/api/pulses?viewer_id=${encodeURIComponent(user?.user_id || "u-ananya")}`);
-      setPulses(data);
+      const data = await apiFetch<{ kyc_blocked?: boolean; pulses?: any[] }>(
+        `/api/pulses?viewer_id=${encodeURIComponent(user?.user_id || "u-ananya")}`
+      );
+      setPulses(Array.isArray(data?.pulses) ? data.pulses : []);
     } catch {}
   }
 
@@ -37,9 +39,9 @@ export function PulseScreen({ user, offline }: Props) {
       await apiFetch("/api/pulses", {
         method: "POST",
         body: {
-          author_id: user?.user_id || "u-ananya",
+          author_user_id: user?.user_id || "u-ananya",
           raw_text: body,
-          women_only: womenOnly,
+          visibility_gate: womenOnly ? "WOMEN_ONLY" : "ALL_KYC",
         },
       });
       setText("");
@@ -81,12 +83,12 @@ export function PulseScreen({ user, offline }: Props) {
       {pulses.map((p) => (
         <View key={p.pulse_id} style={styles.card}>
           <View style={styles.rowBetween}>
-            <Text style={styles.author}>{p.author_name || p.author_id}</Text>
-            {p.women_only ? <Text style={styles.pill}>Women-Only</Text> : null}
+            <Text style={styles.author}>{p.author_name || p.author_handle || p.author_user_id}</Text>
+            {p.visibility_gate === "WOMEN_ONLY" ? <Text style={styles.pill}>Women-Only</Text> : null}
           </View>
           <Text style={styles.body}>{p.raw_text}</Text>
           <Text style={styles.muted}>
-            {p.origin_label || "Campus"} → {p.dest_label || "Destination"} · {p.time_label || "Flexible"}
+            {p.origin_label || "Campus"} → {p.dest_label || "Destination"} · {p.depart_window || "Flexible"}
           </Text>
         </View>
       ))}
